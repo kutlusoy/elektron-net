@@ -58,6 +58,10 @@ removed behaviour, network parameters).
 
 Mining pool operators (Stratum / ASIC): see [`doc-elektron/mining-pool-integration.md`](doc-elektron/mining-pool-integration.md).
 
+### Post-quantum preparation (EIP-2, DOA-PQ)
+
+EIP-2 specifies a post-quantum signature scheme and a new address family (witness version 2, 40-byte program, `be1z...` on mainnet, `tb1z...` on testnet). No PQ consensus rule is active on any network. The Core wallet refuses to pay to such addresses until an activation height is confirmed, and `validateaddress`, `getaddressinfo` and `decodescript` report them with `ispq: true`. See [`doc-elektron/guideline-pq-address-guard.md`](doc-elektron/guideline-pq-address-guard.md) and the [EIP-2 repository](https://github.com/kutlusoy/elektron-net-eip).
+
 License
 -------
 
@@ -101,7 +105,8 @@ build/test/functional/test_runner.py
 ```
 
 See [src/test/README.md](src/test/README.md) and [test/README.md](test/README.md)
-for details.
+for details. The state of the functional test framework and the tests that still fail is in
+[`doc-elektron/guideline-functional-test-framework.md`](doc-elektron/guideline-functional-test-framework.md).
 
 Peer Discovery
 --------------

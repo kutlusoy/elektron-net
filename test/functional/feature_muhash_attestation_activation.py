@@ -94,7 +94,10 @@ class MuhashAttestationActivationTest(BitcoinTestFramework):
         assert node0.getblockcount() >= MUHASH_ACTIVATION_HEIGHT
 
         # node1: a longer winning fork from the same common ancestor.
-        self.mine_and_check(node1, wallet1, 4)
+        node1.invalidateblock(common_tip)
+        # A different coinbase script, so the first block differs from the invalidated one
+        for h in self.generatetoaddress(node1, 4, node1.get_deterministic_priv_key().address, sync_fun=self.no_op):
+            self.assert_attestation_ok(node1, h)
         winning_tip = node1.getbestblockhash()
         assert winning_tip != losing_tip
 

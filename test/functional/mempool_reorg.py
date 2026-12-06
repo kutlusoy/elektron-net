@@ -180,7 +180,7 @@ class MempoolCoinbaseTest(BitcoinTestFramework):
         self.log.info("Generate a block")
 
         # Prep for fork, only go FORK_LENGTH  seconds into the MTP future max
-        fork_blocks = create_empty_fork(self.nodes[0], fork_length=FORK_LENGTH)
+        fork_blocks = create_empty_fork(self.nodes[0], fork_length=FORK_LENGTH, peers=[self.nodes[1]])
 
         # Jump node and MTP 300 seconds and generate a slightly weaker chain than reorg one
         self.nodes[0].setmocktime(future)

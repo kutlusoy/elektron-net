@@ -3100,8 +3100,12 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_verify),
              Ticks<MillisecondsDouble>(m_chainman.time_verify) / m_chainman.num_blocks_total);
 
-    // Elektron Net: validate UTXO attestation in every block (snapshot files only at checkpoints)
-    if (!ValidateUTXOCheckpoint(block, pindex->nHeight, view, m_blockman, state, params.GetConsensus(), &m_utxo_muhash)) {
+    // Elektron Net: validate UTXO attestation in every block (snapshot files only at checkpoints).
+    // Skipped for CVerifyDB's -checklevel>=4 scratch reconnect (update_muhash == false): the
+    // attestation is computed from the view's backend, which there is the real tip and not
+    // the parent state of the block being reconnected, so a healthy chain would be reported
+    // as corrupted. Every block was validated when it was connected for real.
+    if (update_muhash && !ValidateUTXOCheckpoint(block, pindex->nHeight, view, m_blockman, state, params.GetConsensus(), &m_utxo_muhash)) {
         return false;
     }
 

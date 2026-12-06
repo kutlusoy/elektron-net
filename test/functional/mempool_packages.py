@@ -236,7 +236,7 @@ class MempoolPackagesTest(BitcoinTestFramework):
 
         # Test reorg handling
         # First, the basics:
-        fork_blocks = create_empty_fork(self.nodes[0])
+        fork_blocks = create_empty_fork(self.nodes[0], peers=[self.nodes[1]])
         mempool0 = self.nodes[0].getrawmempool(False)
         self.generate(self.nodes[0], 1)
         self.trigger_reorg(fork_blocks, self.nodes[0])
@@ -262,7 +262,7 @@ class MempoolPackagesTest(BitcoinTestFramework):
         # last block.
 
         # Prep for fork
-        fork_blocks = create_empty_fork(self.nodes[0])
+        fork_blocks = create_empty_fork(self.nodes[0], peers=[self.nodes[1]])
 
         # Create tx0 with 2 outputs
         tx0 = self.wallet.send_self_transfer_multi(from_node=self.nodes[0], num_outputs=2)

@@ -1,14 +1,21 @@
-This directory contains integration tests that test bitcoind and its
+This directory contains integration tests that test elektrond and its
 utilities in their entirety. It does not contain unit tests, which
 can be found in [/src/test](/src/test), [/src/wallet/test](/src/wallet/test),
 etc.
+
+Elektron Net notes: the node is always pruned and every block carries a UTXO
+attestation, so tests build blocks with `getblocktemplate`, `generateblock` or
+`create_empty_fork` instead of constructing them by hand, and options that conflict
+with pruning (`-txindex`, `-txospenderindex`, `-reindex-chainstate`) are not usable.
+The default regtest reward is 5 coins. See
+[`doc-elektron/guideline-functional-test-framework.md`](/doc-elektron/guideline-functional-test-framework.md).
 
 This directory contains the following sets of tests:
 
 - [fuzz](/test/fuzz) A runner to execute all fuzz targets from
   [/src/test/fuzz](/src/test/fuzz).
 - [functional](/test/functional) which test the functionality of
-bitcoind and bitcoin-qt by interacting with them through the RPC and P2P
+elektrond and elektron-qt by interacting with them through the RPC and P2P
 interfaces.
 - [lint](/test/lint/) which perform various static analysis checks.
 
@@ -183,10 +190,10 @@ umount /Volumes/ramdisk
 
 ##### Resource contention
 
-The P2P and RPC ports used by the bitcoind nodes-under-test are chosen to make
-conflicts with other processes unlikely. However, if there is another bitcoind
+The P2P and RPC ports used by the elektrond nodes-under-test are chosen to make
+conflicts with other processes unlikely. However, if there is another elektrond
 process running on the system (perhaps from a previous test which hasn't successfully
-killed all its bitcoind nodes), then there may be a port conflict which will
+killed all its elektrond nodes), then there may be a port conflict which will
 cause the test to fail. It is recommended that you run the tests on a system
 where no other bitcoind processes are running.
 

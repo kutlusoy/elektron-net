@@ -47,7 +47,10 @@ from .script_util import (
     keys_to_multisig_script,
     script_to_p2wsh_script,
 )
-from .util import assert_equal
+from .util import (
+    assert_equal,
+    wait_until_helper_internal,
+)
 
 MAX_BLOCK_SIGOPS = 20000
 MAX_BLOCK_SIGOPS_WEIGHT = MAX_BLOCK_SIGOPS * WITNESS_SCALE_FACTOR
@@ -130,22 +133,40 @@ def create_block(hashprev=None, coinbase=None, *, ntime=None, height=None, versi
     block.hashMerkleRoot = block.calc_merkle_root()
     return block
 
-def create_empty_fork(node, fork_length=FORK_LENGTH):
+class Fork(list):
+    """Blocks of a fork and the connected nodes that had received them."""
+    peers = ()
+
+
+def create_empty_fork(node, fork_length=FORK_LENGTH, peers=()):
     '''
         Creates a fork of empty blocks on top of the node's chain tip.
         The node builds the blocks, so each one carries a valid UTXO attestation,
-        and then invalidates them again. Use submit_fork() to trigger the reorg.
+        and then invalidates them again. Blocks the node announced to connected
+        nodes (peers) are invalidated on those too. Use submit_fork() to trigger the reorg.
         Returns the blocks as CBlock objects.
     '''
     tip = node.getbestblockhash()
     hashes = [node.generateblock(ADDRESS_BCRT1_UNSPENDABLE, [], called_by_framework=True)['hash'] for _ in range(fork_length)]
+    synced_peers = []
+    for peer in peers:
+        try:
+            wait_until_helper_internal(lambda: peer.getbestblockhash() == hashes[-1], timeout=5)
+        except AssertionError:
+            continue  # not connected to the node
+        peer.invalidateblock(hashes[0])
+        synced_peers.append(peer)
     node.invalidateblock(hashes[0])
     assert_equal(node.getbestblockhash(), tip)
-    return [from_hex(CBlock(), node.getblock(h, 0)) for h in hashes]
+    blocks = Fork(from_hex(CBlock(), node.getblock(h, 0)) for h in hashes)
+    blocks.peers = synced_peers
+    return blocks
 
 
 def submit_fork(node, fork_blocks):
-    """Make the node consider a fork made by create_empty_fork()."""
+    """Make the node (and the peers given to create_empty_fork) consider the fork."""
+    for peer in fork_blocks.peers:
+        peer.reconsiderblock(fork_blocks[0].hash_hex)
     node.reconsiderblock(fork_blocks[0].hash_hex)
 
 def get_witness_script(witness_root, witness_nonce):

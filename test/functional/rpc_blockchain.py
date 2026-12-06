@@ -104,8 +104,7 @@ class BlockchainTest(BitcoinTestFramework):
         self._test_getdeploymentinfo()
         self._test_verificationprogress()
         self._test_y2106()
-        # Level 4 reconnects blocks and reports bad-utxo-attestation, see guideline-functional-test-framework.md
-        assert self.nodes[0].verifychain(3, 0)
+        assert self.nodes[0].verifychain(4, 0)
 
     def mine_chain(self):
         self.log.info(f"Generate {HEIGHT} blocks after the genesis block in ten-minute steps")

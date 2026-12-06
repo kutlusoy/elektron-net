@@ -332,7 +332,7 @@ class EphemeralDustTest(BitcoinTestFramework):
         # due to bypass_limits allowing 0-fee individually, and creation of single dust
 
         # Prep for fork with empty blocks
-        fork_blocks = create_empty_fork(self.nodes[0])
+        fork_blocks = create_empty_fork(self.nodes[0], peers=[self.nodes[1]])
 
         dusty_tx, _ = self.create_ephemeral_dust_package(tx_version=3)
         assert_raises_rpc_error(-26, "min relay fee not met", self.nodes[0].sendrawtransaction, dusty_tx["hex"])
@@ -347,7 +347,7 @@ class EphemeralDustTest(BitcoinTestFramework):
         assert_raises_rpc_error(-26, "min relay fee not met", self.nodes[0].sendrawtransaction, sweep_tx["hex"])
 
         # Prep for fork with empty blocks
-        fork_blocks = create_empty_fork(self.nodes[0])
+        fork_blocks = create_empty_fork(self.nodes[0], peers=[self.nodes[1]])
 
         # Mine the sweep then re-org, the sweep will make it back in due to lack of eph dust spend checks on reorg
         self.generateblock(self.nodes[0], self.wallet.get_address(), [dusty_tx["hex"], sweep_tx["hex"]], sync_fun=self.no_op)
@@ -358,7 +358,7 @@ class EphemeralDustTest(BitcoinTestFramework):
         # whether they spend dust or not
 
         # Mine the parent transaction only while preparing a fork
-        fork_blocks = create_empty_fork(self.nodes[0])
+        fork_blocks = create_empty_fork(self.nodes[0], peers=[self.nodes[1]])
         self.generateblock(self.nodes[0], self.wallet.get_address(), [dusty_tx["hex"]], sync_fun=self.no_op)
         utxo = self.wallet.get_utxo()
         # No in-mempool deps, use version=2 and chain off of it
@@ -382,7 +382,7 @@ class EphemeralDustTest(BitcoinTestFramework):
         multi_dusty_tx, _ = self.create_ephemeral_dust_package(tx_version=3, num_dust_outputs=2)
 
         # Prep for fork with empty blocks
-        fork_blocks = create_empty_fork(self.nodes[0])
+        fork_blocks = create_empty_fork(self.nodes[0], peers=[self.nodes[1]])
 
         self.generateblock(self.nodes[0], self.wallet.get_address(), [multi_dusty_tx["hex"]], sync_fun=self.no_op)
         self.trigger_reorg(fork_blocks)
@@ -392,7 +392,7 @@ class EphemeralDustTest(BitcoinTestFramework):
         dusty_fee_tx, _ = self.create_ephemeral_dust_package(tx_version=3, dust_tx_fee=1)
 
         # Prep for fork with empty blocks
-        fork_blocks = create_empty_fork(self.nodes[0])
+        fork_blocks = create_empty_fork(self.nodes[0], peers=[self.nodes[1]])
 
         self.generateblock(self.nodes[0], self.wallet.get_address(), [dusty_fee_tx["hex"]], sync_fun=self.no_op)
         self.trigger_reorg(fork_blocks)

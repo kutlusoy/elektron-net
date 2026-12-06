@@ -229,6 +229,8 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 
 #### `src/validation.cpp` ●
 
+- `ConnectBlock()` skips `ValidateUTXOCheckpoint()` when `update_muhash` is false (`CVerifyDB` level 4 scratch reconnect only). See `fix-report-verifychain-level4-attestation.md`.
+
 - **`ComputeBlockUTXOAttestationHash`**: `CCoinsViewCache` + `UpdateCoins` over block txs → `HASH_SERIALIZED`.
 - **`ExtractCoinbaseUTXOAttestation`**: parses height + 32-byte hash from coinbase `OP_RETURN`.
 - **`ValidateUTXOCheckpoint`**: required every height > 0; full hash check; checkpoint-only log level.
