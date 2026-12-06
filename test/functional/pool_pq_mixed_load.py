@@ -19,7 +19,9 @@ simulated Stratum miners (elektron-net-ppool/test/load/stratum-sim.js):
    and wallet balances are checked against each other.
 
 Needs the pool built: PPOOL_DIR=/path/to/elektron-net-ppool (with dist/ and node_modules)
-and node. Without PPOOL_DIR the test is skipped. PQ_TXS defaults to 300, MINERS to 100.
+and node. Without PPOOL_DIR the test is skipped. PQ_TXS defaults to 300, MINERS to 100. SKIP_NOSHARE=1 and SKIP_PAYOUT=1 leave out
+the run without template sharing and the found blocks and payout; POOL_EXTRA_ENV is a JSON
+object of environment variables for the pool (for example {"BLOCK_POLL_INTERVAL_MS": "100"}).
 The results are logged as "PQ-BENCH" lines and, with PQ_RESULTS_FILE set, appended to that file.
 """
 
@@ -188,6 +190,7 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
             "PPLNS_WINDOW_MINUTES": "90",
         })
         env.update(extra_env or {})
+        env.update(json.loads(os.environ.get("POOL_EXTRA_ENV", "{}")))
         log = open(workdir / "pool.log", "w")
         proc = subprocess.Popen(["node", str(self.ppool_dir / "dist" / "main.js")], cwd=str(workdir), env=env, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.time() + 90
@@ -286,7 +289,8 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         sim.command(cmd="reset")
         cpu0 = self.cpu_seconds(pool.pid)
         node_cpu0 = self.cpu_seconds(node.process.pid)
-        for r in range(3):
+        rounds = int(os.environ.get("ROUNDS", "3"))
+        for r in range(rounds):
             calls = self.gbt_calls()
             block_hash = self.generateblock(node, output=burner, transactions=[], sync_fun=self.no_op)["hash"]
             t_block = time.time() * 1000
@@ -299,9 +303,11 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         total = sum(replies.values())
         stale = sum(v for k, v in replies.items() if "not found" in k)
         dup = sum(v for k, v in replies.items() if "uplicate" in k)
-        self.log_bench(f"[{tag}] probe shares during the 3 blocks", f"{total} shares, {stale} stale ({100 * stale / max(total, 1):.1f} %), {dup} duplicate, answers {json.dumps(replies)}")
+        # every miner sends one probe share per second, so a stale share is a second of stale work
+        self.log_bench(f"[{tag}] probe shares during the {rounds} blocks", f"{total} shares, {stale} stale, {dup} duplicate, answers {json.dumps(replies)}")
+        self.log_bench(f"[{tag}] stale work per miner and block", f"{stale / (n * rounds):.2f} s (of a 60 s block interval: {100 * stale / (n * rounds) / 60:.2f} %)")
         self.log_bench(f"[{tag}] jobs that repeat earlier work of the same miner", f"{rep['repeatedJobs']} of {rep['notifies']}")
-        self.log_bench(f"[{tag}] CPU for the 3 blocks", f"pool {self.cpu_seconds(pool.pid) - cpu0:.1f} s, node {self.cpu_seconds(node.process.pid) - node_cpu0:.1f} s")
+        self.log_bench(f"[{tag}] CPU for the {rounds} blocks", f"pool {self.cpu_seconds(pool.pid) - cpu0:.1f} s, node {self.cpu_seconds(node.process.pid) - node_cpu0:.1f} s")
         self.log_bench(f"[{tag}] pool peak memory", f"{self.peak_rss_mb(pool.pid):.0f} MB")
         sim.stop()
         self.stop_proc(pool)
@@ -409,11 +415,13 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         self.build_mempool(wallet, total)
 
         self.log.info("Template sharing")
-        self.notify_rounds(0, pool_address, miner_addresses, burner)
+        if not os.environ.get("SKIP_NOSHARE"):
+            self.notify_rounds(0, pool_address, miner_addresses, burner)
         self.notify_rounds(1000, pool_address, miner_addresses, burner)
 
-        self.log.info("Found blocks and payout")
-        self.found_blocks_and_payout(pool_address, miner_addresses, burner, miners_wallet, pool_wallet)
+        if not os.environ.get("SKIP_PAYOUT"):
+            self.log.info("Found blocks and payout")
+            self.found_blocks_and_payout(pool_address, miner_addresses, burner, miners_wallet, pool_wallet)
 
 
 if __name__ == '__main__':

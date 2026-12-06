@@ -132,7 +132,7 @@ Consequences:
 
 ### Mining templates, pools and miners at full load
 
-Measured with `mempool_pq_sized_load.py` (1,200 payments in the mempool, 458 fit one block):
+Pool load with 100 simulated miners and the full results: [`benchmark-results-pq-pool-load.md`](./benchmark-results-pq-pool-load.md). Measured with `mempool_pq_sized_load.py` (1,200 payments in the mempool, 458 fit one block):
 
 | Quantity | Value |
 | --- | --- |
