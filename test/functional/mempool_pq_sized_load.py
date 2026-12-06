@@ -29,7 +29,7 @@ from test_framework.messages import (
 from test_framework.script import CScript, OP_1, OP_2, OP_DROP
 from test_framework.script import sha256 as script_sha256
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 from test_framework.wallet import MiniWallet
 
 FANOUT = 100
@@ -61,19 +61,23 @@ class PQMempoolLoadTest(BitcoinTestFramework):
     def log_bench(self, name, value, unit=""):
         self.log.info(f"PQ-BENCH {name}: {value}{(' ' + unit) if unit else ''}")
 
-    def make_payment(self, outpoint, index):
+    def make_payment(self, outpoints, index):
         tx = CTransaction()
         tx.version = 2
-        tx.vin = [CTxIn(outpoint, nSequence=0xfffffffe)]
-        out_value = (INPUT_VALUE - FEE - 2_000) // 2
+        tx.vin = [CTxIn(o, nSequence=0xfffffffe) for o in outpoints]
+        out_value = (len(outpoints) * (self.input_value - FEE) - 2_000) // 2
         tx.vout = [CTxOut(out_value, pq_script(2 * index + 1)), CTxOut(out_value, pq_script(2 * index + 2))]
-        tx.wit.vtxinwit = [CTxInWitness()]
-        tx.wit.vtxinwit[0].scriptWitness.stack = ITEMS + [bytes(WITNESS_SCRIPT)]
+        tx.wit.vtxinwit = []
+        for _ in outpoints:
+            wit = CTxInWitness()
+            wit.scriptWitness.stack = ITEMS + [bytes(WITNESS_SCRIPT)]
+            tx.wit.vtxinwit.append(wit)
         return tx
 
     def run_test(self):
         total = int(os.environ.get("PQ_TXS", "200"))
         node, peer, small = self.nodes
+        self.input_value = INPUT_VALUE
         self.connect_nodes(0, 2)
         wallet = MiniWallet(node)
         fanouts = -(-total // FANOUT)
@@ -97,7 +101,7 @@ class PQMempoolLoadTest(BitcoinTestFramework):
         for tx in funding:
             for vout, out in enumerate(tx.vout):
                 if len(payments) < total and out.nValue == INPUT_VALUE:
-                    payments.append(self.make_payment(COutPoint(int(tx.txid_hex, 16), vout), len(payments)))
+                    payments.append(self.make_payment([COutPoint(int(tx.txid_hex, 16), vout)], len(payments)))
         assert_equal(len(payments), total)
         weight = payments[0].get_weight()
         self.log_bench("weight of one payment", weight, "WU")
@@ -147,6 +151,56 @@ class PQMempoolLoadTest(BitcoinTestFramework):
         self.sync_blocks()
         assert_equal(node.getbestblockhash(), peer.getbestblockhash())
         self.log_bench("blocks needed", rounds)
+
+
+        self.log.info("Payout: many inputs in one payment (a miner paying out 500 ELEK from 5 ELEK coins)")
+        limit_inputs = 400_000 // 8_200  # about 48 inputs fit the standard weight of 400,000 WU
+        self.generate(wallet, 101 + 1, sync_fun=self.no_op)
+        utxo = wallet.get_utxos(include_immature_coinbase=False, mark_as_spent=True)[0]
+        count = limit_inputs + 6
+        each = min(INPUT_VALUE, (int(utxo["value"] * COIN) - 100_000) // (count + 1))
+        self.input_value = each
+        tx = CTransaction()
+        tx.version = 2
+        tx.vin = [CTxIn(COutPoint(int(utxo["txid"], 16), utxo["vout"]), nSequence=0xfffffffe)]
+        tx.vout = [CTxOut(each, p2wsh_script()) for _ in range(count)]
+        tx.vout.append(CTxOut(int(utxo["value"] * COIN) - count * each - 100_000, bytearray(wallet.get_output_script())))
+        wallet.sign_tx(tx)
+        node.sendrawtransaction(tx.serialize().hex())
+        self.generate(node, 1)
+        coins = [COutPoint(int(tx.txid_hex, 16), v) for v in range(count)]
+        accepted = 0
+        for n in range(1, count + 1):
+            payment = self.make_payment(coins[:n], 0)
+            if payment.get_weight() > 400_000:
+                break
+            accepted = n
+        self.log_bench("[payout] largest payment under the standard weight limit", f"{accepted} inputs, {self.make_payment(coins[:accepted], 0).get_weight()} WU")
+        node.sendrawtransaction(self.make_payment(coins[:accepted], 0).serialize().hex())
+        too_big = self.make_payment(coins[:accepted + 1], 0)
+        self.log_bench("[payout] one input more", f"{too_big.get_weight()} WU")
+        assert_raises_rpc_error(-26, "tx-size", node.sendrawtransaction, too_big.serialize().hex())
+        self.log_bench("[payout] 500 ELEK from 5 ELEK coins", f"100 inputs, about {100 * 8_060 + 450} WU, {100 * 8_060 / 4_000_000 * 100:.0f} % of a block, needs {-(-100 // accepted)} payments of at most {accepted} inputs in the mempool")
+        self.generate(node, 1)
+
+        self.log.info("Baseline: the same number of small transactions")
+        self.generate(wallet, 101 + fanouts, sync_fun=self.no_op)
+        self.generate(wallet, 101 + fanouts, sync_fun=self.no_op)
+        small_utxos = []
+        for _ in range(fanouts):
+            res = wallet.send_self_transfer_multi(from_node=node, num_outputs=FANOUT)
+            small_utxos.extend(res["new_utxos"])
+        self.generate(node, 1)
+        small_utxos = small_utxos[:total]
+        t0 = time.perf_counter()
+        for utxo in small_utxos:
+            wallet.send_self_transfer(from_node=node, utxo_to_spend=utxo)
+        self.log_bench("small transactions accepted", f"{len(small_utxos) / (time.perf_counter() - t0):.1f}", "tx/s")
+        t0 = time.perf_counter()
+        self.wait_until(lambda: peer.getmempoolinfo()["size"] == len(small_utxos), timeout=900)
+        small_s = time.perf_counter() - t0
+        self.log_bench("relay time of the small transactions", f"{small_s:.2f}", "s")
+        self.log_bench("relay rate of the small transactions", f"{len(small_utxos) / max(small_s, 1e-3):.1f}", "tx/s")
 
 
 if __name__ == '__main__':

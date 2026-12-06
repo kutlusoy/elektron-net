@@ -38,6 +38,33 @@ The 469 payments per block match the estimate of the research paper. Pure size d
 make connecting a block slow: a full 3.8 MB block connects in under 200 ms including the
 UTXO attestation. The bottleneck is block capacity, not node CPU for size alone.
 
+### Several inputs per payment and payouts
+
+Every input carries its own signature and witness (about 8,060 WU). `PQ_INPUTS` (default
+`1,2,5,10,48,100`) runs `feature_pq_sized_transactions.py` for each shape.
+
+| Inputs | Weight | Payments per block | Signatures per block | Block verification |
+| --- | --- | --- | --- | --- |
+| 1 | 8,507 WU | 469 | 469 | 0.41 s |
+| 2 | 16,564 WU | 241 | 482 | 0.42 s |
+| 5 | 40,735 WU | 98 | 490 | 0.43 s |
+| 10 | 81,020 WU | 49 | 490 | 0.43 s |
+| 48 | 387,186 WU | 10 | 480 | 0.42 s |
+| 100 | 806,150 WU | 4 | 400 | 0.35 s |
+
+The number of signatures per block stays at about 480, whatever the shape. Block
+capacity is therefore a signature budget of about 8 per second. Many small payments and
+few large ones use it equally.
+
+Payout case: a miner holds 5 ELEK coinbase outputs and pays 500 ELEK at once. That is 100
+inputs, 806,150 WU, 20 percent of a block and 88 ms of verification. Consensus accepts it. The
+standard policy limit of 400,000 WU per transaction does not: the largest payment the
+mempool takes has 48 inputs (396,834 WU, 240 ELEK from 5 ELEK coins), the 49th input is
+rejected with `tx-size`. A 500 ELEK payout therefore needs three payments, or a
+consolidation of the coins beforehand. Pools and miners should consolidate in quiet
+periods and pay from larger outputs. A larger standard weight limit for PQ inputs is an
+open protocol question for EIP-0002.
+
 ### Mempool and relay: `mempool_pq_sized_load.py`
 
 Witness version 2 spends are not standard before activation, so this test uses P2WSH
@@ -48,7 +75,7 @@ real witness version 2 outputs. The weight is 8,708 WU, 2 percent above a PQ pay
 | --- | --- |
 | Mempool accept | 213 payments/s (test client and node share 4 cores) |
 | Mempool size | 2.6 MB serialized, 15.9 MB memory (6 times) |
-| Relay to a second node | 66 s for 1,200 payments (about 18 payments/s) |
+| Relay to a second node | 66 s for 1,200 payments (about 18 payments/s); 200 payments 15 s (13/s) |
 | Node with `-maxmempool=5` | keeps 380 of 1,200, stays below the limit, evicts the cheapest |
 | `getblocktemplate` with a full pool | 81 ms, 458 payments, 3,988,264 WU |
 | Full block reaches a second node | about 1 ms (compact block, all payments already known) |
@@ -58,9 +85,12 @@ more than 7.8 payments/s the queue grows and the fee decides the order.
 
 Findings:
 
-- Relay is the slowest part. 18 payments/s is above the 7.8/s that blocks can take, but
-  it is limited by the inventory trickle timers, not by bandwidth, and shows that a
-  burst of a full block (469 payments, 3.8 MB) needs about 25 s to reach all peers.
+- Relay is the slowest part. The trickle (14 announcements/s per peer, plus 5 per 1,000
+  queued) counts payments, not bytes. The same number of small transactions relayed
+  at about 30 tx/s in the same setup, PQ payments at 13 to 18 tx/s, so size costs about
+  a factor of two on top of the timers, but the sample is small and shares four cores
+  with the test client. A burst of a full block (469 payments, 3.8 MB) needs about 25 to
+  35 s to reach all peers.
   Peers that miss the burst fall back to downloading the block with missing payments,
   which then costs 3.8 MB.
 - The mempool uses 6 times its serialized size in memory. The default `-maxmempool=300`
