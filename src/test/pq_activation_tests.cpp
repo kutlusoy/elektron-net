@@ -40,12 +40,21 @@ BOOST_AUTO_TEST_CASE(existing_activation_heights_unchanged)
     BOOST_CHECK_EQUAL(main.StoicAwakeningEndHeight, 150000);
     BOOST_CHECK_EQUAL(main.MandatoryPruneDepth, 197280U);
 
-    for (const auto& params : {CChainParams::TestNet(), CChainParams::TestNet4()}) {
-        const auto& consensus{params->GetConsensus()};
+    {
+        const auto& consensus{CChainParams::TestNet()->GetConsensus()};
         BOOST_CHECK_EQUAL(consensus.MuhashAttestationActivationHeight, 250);
         BOOST_CHECK_EQUAL(consensus.IntraBlockAttestationFixActivationHeight, 260);
         BOOST_CHECK_EQUAL(consensus.PowLimitFixActivationHeight, 1);
         BOOST_CHECK_EQUAL(consensus.MandatoryPruneDepth, 300U);
+    }
+    // Testnet4 starts with the attestation rules proven on mainnet, active from the first block.
+    {
+        const auto& consensus{CChainParams::TestNet4()->GetConsensus()};
+        BOOST_CHECK_EQUAL(consensus.MuhashAttestationActivationHeight, 1);
+        BOOST_CHECK_EQUAL(consensus.IntraBlockAttestationFixActivationHeight, 1);
+        BOOST_CHECK_EQUAL(consensus.PowLimitFixActivationHeight, 1);
+        BOOST_CHECK_EQUAL(consensus.MandatoryPruneDepth, 300U);
+        BOOST_CHECK_EQUAL(consensus.PQActivationHeight, -1); // rules under test are set by a later release
     }
 }
 

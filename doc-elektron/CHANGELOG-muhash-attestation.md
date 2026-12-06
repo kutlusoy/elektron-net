@@ -433,6 +433,30 @@ Two fix attempts for the deadlock were tried and reverted before landing on the 
 
 The powLimit overflow fix (height-gated `powLimitPostFix`, mainnet activation height 500000, testnet/testnet4/regtest immediately active) landed the same session -- no existing mainnet activation height touched, `ChainParams_MAIN_sanity`/`_TESTNET_sanity`/`_TESTNET4_sanity` now pass. Full detail in `fix-report-powlimit-retarget-overflow.md` and the new `CHANGELOG-Release-v4.0.6.md`.
 
+## 2026-12-06 (Testnet4 starts with the proven attestation rules)
+
+Testnet4 has not been launched yet, so its activation heights can still move without a hard fork.
+MuHash attestation (active on mainnet since 137000, 2026-07-02) and the intra-block fix (170000) are
+now active from height 1 on Testnet4 (`MuhashAttestationActivationHeight` 250 to 1,
+`IntraBlockAttestationFixActivationHeight` 260 to 1). The chain never runs the legacy
+HASH_SERIALIZED attestation, so new nodes, snapshots and pools need no special case below a
+transition height. The transition itself is still exercised on regtest (50 and 110) and was
+exercised on mainnet. `MandatoryPruneDepth` stays 300. Testnet (v3) keeps 250 and 260.
+
+Rules that are still under test (`PQActivationHeight`, -1) stay disabled and are set by a later release
+with lead time, like on mainnet. Checked with a real Testnet4 node: blocks 1 to 4 mined with
+attestation, `verifychain 4 0` true before and after a restart.
+
+Pools: `elektron-net-photonpool` waits at the attestation fix height of its network (`min_height` 260 for
+`testnet`); on Testnet4 that is conservative, not wrong.
+
+Same day, a defect that stopped every network but mainnet from restarting: the default
+`elektron.conf` written on first launch had `seednode`, `addnode` and `rpcbind` at the top of the file. These
+options belong to one network and are refused on any other (`Config setting for -addnode only applied on
+testnet4 network when in [testnet4] section`), so the second start with `-testnet4`, `-testnet` or `-regtest`
+over the same file failed. The template now has a section per network at the end ([main], [testnet4], [regtest]); the three options are in the section of their network. An
+`elektron.conf` that was already written needs the same edit by hand (move the lines below a `[main]` line).
+
 ---
 
 ## Deferred (not part of this pass)

@@ -372,9 +372,14 @@ public:
         consensus.nPowTargetTimespan = 2016 * 60; // 1.4 days
         consensus.nPowTargetSpacing = 60;
         consensus.fPowAllowMinDifficultyBlocks = true;
-        // See CTestNetParams::MuhashAttestationActivationHeight / MandatoryPruneDepth above -- same values/caveats apply.
-        consensus.MuhashAttestationActivationHeight = 250;
-        consensus.IntraBlockAttestationFixActivationHeight = 260;
+        // Testnet4 starts with the attestation rules that are already proven on mainnet (MuHash
+        // attestation active since 137000, the intra-block fix since 170000): both are active from
+        // the first block, so the chain never runs the legacy HASH_SERIALIZED path and new nodes,
+        // snapshots and pools need no special case below a transition height. The transition itself
+        // is still exercised on regtest (50 / 110). Rules that are still under test, such as
+        // PQActivationHeight, stay disabled (-1) and are set by a later release with lead time.
+        consensus.MuhashAttestationActivationHeight = 1;
+        consensus.IntraBlockAttestationFixActivationHeight = 1;
         consensus.MandatoryPruneDepth = 300;
         consensus.enforce_BIP94 = true;
         consensus.fPowNoRetargeting = false;
