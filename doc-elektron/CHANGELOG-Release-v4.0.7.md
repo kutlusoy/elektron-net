@@ -36,12 +36,16 @@ Small fixes from Bitcoin Core master (merged between May and November 2026) that
 
 With `-privatebroadcast`, a failed BIP324 v2 handshake made the node retry the connection as v1 directly, without the proxy, which revealed the sender's IP address to the recipient (bitcoin/bitcoin#35410). The proxy override of the first attempt is now kept for the v1 retry, and a private broadcast connection is never opened directly. The option is off by default.
 
+## Node: `getattestationbatch` RPC for mining pools
+
+New mining RPC from the branch `photonpool` (`src/rpc/mining.cpp`, `src/validation.cpp`), included here so that the pool nodes can run on the same release as the security fixes. It builds one block template for the current tip and returns the UTXO attestation and the finished coinbase for up to 4096 coinbase variants per call, so that a pool with many payout scripts does not need one `getblocktemplate` call per script. The change only adds code: no existing function, RPC, consensus rule, block validation or option is modified, the RPC is always available and does no work until it is called, and blocks assembled from its response are validated by the normal path on every node. Interface, limits and tests: `guideline-attestation-batch-rpc.md` and `CHANGELOG-attestation-batch-rpc.md`; functional test `test/functional/rpc_getattestationbatch.py`.
+
 ## Connected repositories
 
 The node version is raised on branch `4.0.7` in the repositories that bundle or build `elektrond`:
 
 - `elektron-net-startos`: `VERSION` build argument and the package version (`4.0.7:0`).
-- `elektron-net-photonpool`: `NODE` in `src/version.rs`.
+- `elektron-net-photonpool`: `NODE` in `src/version.rs`. Its Docker setup builds the node from the branch `photonpool` (`ELEKTRON_REF`) and applies no separate patches, so the fixes of this release reach those pool nodes only when `ELEKTRON_REF` is switched to this release (tag `v4.0.7`).
 - `elektron-net-pool`: `version` in `package.json`.
 - `elektron-net-mobile`: README references node `v4.0.7`. The node version of the app comes from the release tag (`v4.0.7-m<wallet version>`), the tag `v4.0.7` must exist in this repository before the app and the StartOS package are built.
 
@@ -49,6 +53,7 @@ The node version is raised on branch `4.0.7` in the repositories that bundle or 
 
 - **Wallet rebroadcast can reveal the node behind an address** (disclosed on Delving Bitcoin, November 25, 2026): a tiny payment with the minimum fee to a previously used address is rebroadcast after about a day only by the node whose wallet watches that address, which identifies its IP. `CWallet::ResubmitWalletTransactions()` with `MEMPOOL_AND_BROADCAST_TO_ALL` has the same behavior as upstream. Watch bitcoin/bitcoin#36482 (rebroadcast only newly added mempool transactions), which is not merged yet. Until then `-walletbroadcast=0` is the workaround, at the price that the wallet no longer rebroadcasts its own transactions. Check whether a transaction can stay unconfirmed for a day on a 60 second chain with the current miner fee floor.
 - Check the Bitcoin Core security advisories and the upstream merges after November 21, 2026 again before the release.
+- The branch `photonpool` stays until the Docker setup of `elektron-net-photonpool` and every other consumer builds from this release; then it can be removed.
 
 ## Version
 

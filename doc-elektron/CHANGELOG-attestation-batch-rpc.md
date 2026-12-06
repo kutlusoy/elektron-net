@@ -1,6 +1,6 @@
 # Changelog: `getattestationbatch` RPC
 
-**Status:** Implemented on the branch `photonpool`, not yet released.
+**Status:** Implemented on the branch `photonpool` and included in the branch `4.0.7` (release 4.0.7 in preparation).
 **Related:** `guideline-attestation-batch-rpc.md` (interface, limits, tests), `BITCOIN_CORE_DIFF.md` §3.3 and §6, `CHANGELOG-muhash-attestation.md`.
 
 A dated log of what the change adds and what it does not touch.
