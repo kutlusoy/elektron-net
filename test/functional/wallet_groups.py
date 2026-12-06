@@ -17,6 +17,7 @@ from test_framework.util import (
 
 class WalletGroupTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.setup_clean_chain = True
         self.num_nodes = 5
         # whitelist peers to speed up tx relay / mempool sync

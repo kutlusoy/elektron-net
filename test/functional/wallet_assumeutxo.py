@@ -185,7 +185,7 @@ class AssumeutxoTest(BitcoinTestFramework):
         for i in range(100):
             if i % 3 == 0:
                 self.mini_wallet.send_to(from_node=n0, scriptPubKey=w_skp, amount=1 * COIN)
-                self.mini_wallet.send_to(from_node=n0, scriptPubKey=w2_skp, amount=10 * COIN)
+                self.mini_wallet.send_to(from_node=n0, scriptPubKey=w2_skp, amount=2 * COIN)
             self.generate(n0, nblocks=1, sync_fun=self.no_op)
 
         assert_equal(n0.getblockcount(), FINAL_HEIGHT)

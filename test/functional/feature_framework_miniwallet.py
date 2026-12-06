@@ -19,6 +19,7 @@ from test_framework.wallet import (
 
 class FeatureFrameworkMiniWalletTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 1
 
     def test_tx_padding(self):

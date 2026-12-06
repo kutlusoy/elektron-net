@@ -142,6 +142,7 @@ def check_fee_estimates_btw_modes(node, expected_conservative, expected_economic
 
 class EstimateFeeTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 3
         # whitelist peers to speed up tx relay / mempool sync
         self.noban_tx_relay = True

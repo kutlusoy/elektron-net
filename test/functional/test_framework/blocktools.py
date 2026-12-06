@@ -101,6 +101,13 @@ def target_str(target):
     return f"{target:064x}"
 
 _attestation_node = None
+_start_subsidy = 5  # coins of the first block subsidy of the regtest chain
+
+
+def set_start_subsidy(coins):
+    """Block subsidy in coins that create_coinbase() pays, see -teststartsubsidy."""
+    global _start_subsidy
+    _start_subsidy = coins or 5
 
 
 def set_attestation_node(node):
@@ -214,7 +221,7 @@ def script_BIP34_coinbase_height(height):
     return CScript([CScriptNum(height)])
 
 
-def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_script=None, fees=0, nValue=5, halving_period=REGTEST_RETARGET_PERIOD):
+def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_script=None, fees=0, nValue=None, halving_period=REGTEST_RETARGET_PERIOD):
     """Create a coinbase transaction.
 
     If pubkey is passed in, the coinbase output will be a P2PK output;
@@ -226,8 +233,11 @@ def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_scr
     coinbase.nLockTime = height - 1
     coinbase.vin.append(CTxIn(NULL_OUTPOINT, script_BIP34_coinbase_height(height), MAX_SEQUENCE_NONFINAL))
     coinbaseoutput = CTxOut()
+    default_subsidy = nValue is None
+    if default_subsidy:
+        nValue = _start_subsidy
     coinbaseoutput.nValue = nValue * COIN
-    if nValue == 5:
+    if default_subsidy:
         halvings = int(height / halving_period)
         coinbaseoutput.nValue >>= halvings
         coinbaseoutput.nValue += fees

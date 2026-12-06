@@ -370,7 +370,7 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 
 #### `src/chainparams.cpp`, `chainparamsbase.cpp`, `kernel/chainparams.cpp` ●
 
-- Regtest-only `-testpqactivationheight=<n>` sets `PQActivationHeight`; `-testmandatoryprunedepth=<n>` sets the checkpoint interval and first pruning height (default 100).
+- Regtest-only `-testpqactivationheight=<n>` sets `PQActivationHeight`; `-testmandatoryprunedepth=<n>` sets the checkpoint interval and first pruning height (default 100); `-teststartsubsidy=<coins>` sets the subsidy before the first halving (default 5, `Consensus::Params::nInitialSubsidy`); `-testintrablockfixheight=<n>` sets `IntraBlockAttestationFixActivationHeight` (default 110).
 
 ---
 

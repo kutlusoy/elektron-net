@@ -26,6 +26,7 @@ MAX_REPLACEMENT_LIMIT = 100
 
 class ReplaceByFeeTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 2
         self.uses_wallet = None
         self.extra_args = [["-deprecatedrpc=fullrbf", "-deprecatedrpc=bip125"], []]

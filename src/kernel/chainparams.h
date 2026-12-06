@@ -154,6 +154,8 @@ public:
         bool enforce_bip94{false};
         std::optional<int> pq_activation_height{};
         std::optional<unsigned int> mandatory_prune_depth{};
+        std::optional<CAmount> initial_subsidy{};
+        std::optional<int> intra_block_fix_height{};
     };
 
     static std::unique_ptr<const CChainParams> RegTest(const RegTestOptions& options);

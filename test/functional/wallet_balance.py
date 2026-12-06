@@ -50,6 +50,7 @@ def create_transactions(node, address, amt, fees):
 
 class WalletTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 2
         self.setup_clean_chain = True
         # whitelist peers to speed up tx relay / mempool sync

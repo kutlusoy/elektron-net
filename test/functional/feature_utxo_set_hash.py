@@ -16,6 +16,7 @@ from test_framework.wallet import MiniWallet
 
 class UTXOSetHashTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 1
         self.setup_clean_chain = True
 
@@ -67,8 +68,8 @@ class UTXOSetHashTest(BitcoinTestFramework):
         assert_equal(finalized[::-1].hex(), node_muhash)
 
         self.log.info("Test deterministic UTXO set hash results")
-        assert_equal(node.gettxoutsetinfo()['hash_serialized_3'], "e0b4c80f2880985fdf1adc331ed0735ac207588f986c91c7c05e8cf5fe6780f0")
-        assert_equal(node.gettxoutsetinfo("muhash")['muhash'], "8739b878f23030ef39a5547edc7b57f88d50fdaaf47314ff0524608deb13067e")
+        assert_equal(node.gettxoutsetinfo()['hash_serialized_3'], "6c42ca38ac15ce5848845daa4cb3bc107f4040675c2d05295c6844567fe46a26")
+        assert_equal(node.gettxoutsetinfo("muhash")['muhash'], "54fa61b1ad30251ba34d9b425192fe11a1c989bfcd5d826b88cfde0f9425b3d6")
 
     def run_test(self):
         self.test_muhash_implementation()

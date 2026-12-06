@@ -614,6 +614,8 @@ public:
         m_assumed_chain_state_size = 0;
 
         if (opts.pq_activation_height) consensus.PQActivationHeight = *opts.pq_activation_height;
+        if (opts.initial_subsidy) consensus.nInitialSubsidy = *opts.initial_subsidy;
+        if (opts.intra_block_fix_height) consensus.IntraBlockAttestationFixActivationHeight = *opts.intra_block_fix_height;
         if (opts.mandatory_prune_depth) {
             consensus.MandatoryPruneDepth = *opts.mandatory_prune_depth;
             nPruneAfterHeight = *opts.mandatory_prune_depth;

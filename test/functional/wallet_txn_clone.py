@@ -16,6 +16,7 @@ from test_framework.messages import (
 
 class TxnMallTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 3
         self.supports_cli = False
         self.extra_args = [[] for i in range(self.num_nodes)]

@@ -22,7 +22,7 @@ import tempfile
 import time
 
 from .address import create_deterministic_address_rbe1_p2tr_op_true
-from .blocktools import set_attestation_node
+from .blocktools import set_attestation_node, set_start_subsidy
 from .authproxy import JSONRPCException
 from . import coverage
 from .p2p import NetworkThread
@@ -104,6 +104,8 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
         self.chain: str = 'regtest'
         self.setup_clean_chain: bool = False
         self.noban_tx_relay: bool = False
+        # Regtest block subsidy in coins for tests written for 50 (None: the chain default of 5)
+        self.start_subsidy = None
         self.nodes: list[TestNode] = []
         self.extra_args = None
         self.extra_init = None
@@ -139,6 +141,7 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
         try:
             self.setup()
             set_attestation_node(self.nodes[0] if self.nodes else None)
+            set_start_subsidy(self.start_subsidy)
             if self.options.test_methods:
                 self.run_test_methods()
             else:
@@ -492,6 +495,12 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
                 i,
                 get_datadir_path(self.options.tmpdir, i),
                 **init)
+            if self.start_subsidy:
+                test_node_i.args.append(f"-teststartsubsidy={self.start_subsidy}")
+                # Tests written for Bitcoin do not care about the gate of the attestation fix
+                test_node_i.args.append("-testintrablockfixheight=0")
+                # and do not wait for a snapshot when a node is more than 100 blocks behind
+                test_node_i.args.append("-testmandatoryprunedepth=100000")
             self.nodes.append(test_node_i)
             if not test_node_i.version_is_at_least(170000):
                 # adjust conf for pre 17
@@ -776,20 +785,22 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
         Afterward, create num_nodes copies from the cache."""
 
         CACHE_NODE_ID = 0  # Use node 0 to create the cache for all other nodes
-        cache_node_dir = get_datadir_path(self.options.cachedir, CACHE_NODE_ID)
+        # A chain with another block subsidy has its own cache
+        cachedir = self.options.cachedir + (f"_subsidy{self.start_subsidy}" if self.start_subsidy else "")
+        cache_node_dir = get_datadir_path(cachedir, CACHE_NODE_ID)
         assert self.num_nodes <= MAX_NODES
 
         if not os.path.isdir(cache_node_dir):
             self.log.debug("Creating cache directory {}".format(cache_node_dir))
 
-            initialize_datadir(self.options.cachedir, CACHE_NODE_ID, self.chain, self.disable_autoconnect)
+            initialize_datadir(cachedir, CACHE_NODE_ID, self.chain, self.disable_autoconnect)
             self.nodes.append(
                 TestNode(
                     CACHE_NODE_ID,
                     cache_node_dir,
                     chain=self.chain,
                     extra_conf=["bind=127.0.0.1"],
-                    extra_args=[],
+                    extra_args=[f"-teststartsubsidy={self.start_subsidy}", "-testintrablockfixheight=0", "-testmandatoryprunedepth=100000"] if self.start_subsidy else [],
                     rpchost=None,
                     timewait=self.rpc_timeout,
                     timeout_factor=self.options.timeout_factor,

@@ -38,6 +38,7 @@ RAW_TX = '020000000156b958f78e3f24e0b2f4e4db1255426b0902027cb37e3ddadb52e37c3557
 
 class SignRawTransactionWithWalletTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.setup_clean_chain = True
         self.num_nodes = 2
 

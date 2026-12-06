@@ -31,6 +31,7 @@ class SendallTest(BitcoinTestFramework):
         self.skip_if_no_wallet()
 
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         getcontext().prec=10
         self.num_nodes = 1
         self.setup_clean_chain = True
@@ -285,7 +286,7 @@ class SendallTest(BitcoinTestFramework):
     @cleanup
     def sendall_fails_on_low_fee(self):
         self.log.info("Test sendall fails if the transaction fee is lower than the minimum fee rate setting")
-        assert_raises_rpc_error(-8, "Fee rate (0.999 sat/vB) is lower than the minimum fee rate setting (1.000 sat/vB)",
+        assert_raises_rpc_error(-8, "Fee rate (0.999 lep/vB) is lower than the minimum fee rate setting (1.000 lep/vB)",
         self.wallet.sendall, recipients=[self.recipient], fee_rate=0.999)
 
     @cleanup

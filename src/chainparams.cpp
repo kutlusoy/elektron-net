@@ -62,6 +62,22 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
         options.mandatory_prune_depth = *depth;
     }
 
+    if (const auto arg{args.GetArg("-teststartsubsidy")}) {
+        const auto coins{ToIntegral<int32_t>(*arg)};
+        if (!coins || *coins < 1 || *coins > 1000) {
+            throw std::runtime_error(strprintf("Invalid value (%s) for -teststartsubsidy=coins.", *arg));
+        }
+        options.initial_subsidy = *coins * COIN;
+    }
+
+    if (const auto arg{args.GetArg("-testintrablockfixheight")}) {
+        const auto height{ToIntegral<int32_t>(*arg)};
+        if (!height || *height < 0 || *height > std::numeric_limits<int>::max() - 1000) {
+            throw std::runtime_error(strprintf("Invalid height value (%s) for -testintrablockfixheight=height.", *arg));
+        }
+        options.intra_block_fix_height = *height;
+    }
+
     for (const std::string& arg : args.GetArgs("-testactivationheight")) {
         const auto found{arg.find('@')};
         if (found == std::string::npos) {

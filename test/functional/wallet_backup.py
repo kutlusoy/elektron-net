@@ -45,6 +45,7 @@ from test_framework.util import (
 
 class WalletBackupTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 4
         self.setup_clean_chain = True
         # whitelist peers to speed up tx relay / mempool sync
@@ -171,7 +172,7 @@ class WalletBackupTest(BitcoinTestFramework):
     def test_pruned_wallet_backup(self):
         self.log.info("Test loading backup on a pruned node when the backup was created close to the prune height of the restoring node")
         node = self.nodes[3]
-        self.restart_node(3, ["-prune=1", "-fastprune=1"])
+        self.restart_node(3, ["-prune=1", "-fastprune=1", "-testmandatoryprunedepth=100"])
         # Ensure the chain tip is at height 214, because this test assumes it is.
         assert_equal(node.getchaintips()[0]["height"], 214)
         # We need a few more blocks so we can actually get above an realistic

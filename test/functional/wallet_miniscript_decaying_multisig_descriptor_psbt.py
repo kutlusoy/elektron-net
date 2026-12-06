@@ -19,6 +19,7 @@ from test_framework.util import (
 
 class WalletMiniscriptDecayingMultisigDescriptorPSBTTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 1
         self.setup_clean_chain = True
         self.wallet_names = []

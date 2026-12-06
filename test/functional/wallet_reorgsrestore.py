@@ -26,6 +26,7 @@ from test_framework.util import (
 
 class ReorgsRestoreTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 3
 
     def skip_test_if_missing_module(self):

@@ -23,6 +23,7 @@ from test_framework.wallet_util import WalletUnlock
 
 class WalletDescriptorTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.setup_clean_chain = True
         self.num_nodes = 1
         self.extra_args = [['-keypool=100']]

@@ -20,6 +20,7 @@ from test_framework.wallet_util import test_address
 
 class WalletLabelsTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.setup_clean_chain = True
         self.num_nodes = 2
 
