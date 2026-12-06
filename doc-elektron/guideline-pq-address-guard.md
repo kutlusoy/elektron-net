@@ -44,7 +44,11 @@ Unit tests: `spend_tests/pq_address_guard_before_activation` and `spend_tests/pq
 - A raw transaction built and signed outside the wallet is not checked.
 - The guard does not create PQ keys, recognize PQ outputs as the wallet's own, or spend them.
 
-## 6. Checklist
+## 6. Constraints for later stages
+
+- **P2P message type names MUST NOT be longer than 12 bytes** (`CMessageHeader::MESSAGE_TYPE_SIZE`). A longer name asserts in the V1 header and is silently corrupted in the V2 transport. The snapshot messages were shortened once for this reason, see `CHANGELOG-muhash-attestation.md`. The unit test `net_tests/net_message_type_names_fit_wire_field` checks every name in `ALL_NET_MESSAGE_TYPES`. This applies to any new P2P message a PQ stage adds. RPC method names have no such limit.
+
+## 7. Checklist
 
 - [x] Guard in `CreateTransactionInternal` for recipients and change
 - [x] `IsPQDestination` and chain parameters

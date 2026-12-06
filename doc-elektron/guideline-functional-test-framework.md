@@ -18,7 +18,7 @@ The functional test framework was inherited from Bitcoin Core and did not run ag
 |---|---|
 | Binary names | `get_binary_paths` looks for `elektron`, `elektrond`, `elektron-cli`, `elektron-util`, `elektron-tx`, `elektron-chainstate`, `elektron-wallet` |
 | P2P version | `P2P_VERSION` is 70017, the minimum protocol version of the node |
-| Files | PID file `elektrond.pid`, configuration file `elektron.conf` |
+| Files | PID file `elektrond.pid`, configuration file `elektron.conf` (also in `feature_includeconf.py`, `feature_config_args.py`, `feature_settings.py`, `rpc_users.py`, `rpc_whitelist.py`) |
 | Regtest difficulty | `REGTEST_N_BITS` is `0x1f07ffff` (blocks from height 1 use `powLimitPostFix`) |
 | Coinbase reward | `create_coinbase` pays 5 coins with the regtest halving period |
 | `create_block` | with a `getblocktemplate` result it adds the attestation and witness commitment outputs from `coinbase_required_outputs` and the 32-byte witness nonce. They are valid only for the transactions the template was built for |
@@ -38,11 +38,13 @@ Single tests accept `--configfile=<build>/test/config.ini`.
 
 Pass: `feature_generateblock_utxo_attestation.py`, `feature_utxo_attestation_intra_block_chain.py`, `rpc_getattestationbatch.py`, `wallet_reindex.py`, `rpc_help.py`.
 
+Full default run of the suite after these repairs (December 6, 2026): 141 passed, 129 failed, 22 skipped. The conf file fix of Section 2 then moved `feature_includeconf.py`, `feature_settings.py`, `rpc_users.py` and `rpc_whitelist.py` to passing.
+
 Still failing, by cause:
 
 1. **Bitcoin assumptions in the test body.** Amounts of 50 coins (`wallet_basic.py`), the field list of `getblockchaininfo` (`rpc_blockchain.py`), the reported minimum fee (`mining_basic.py`).
 2. **Hand-built blocks.** Tests that build blocks without a template (`feature_block.py`, `p2p_segwit.py`, `mempool_reorg.py`) need a helper that produces a valid attestation for arbitrary block content, and the correct difficulty bits at retarget heights (`bad-diffbits`).
-3. **`-reindex-chainstate`.** Not available on pruned nodes (`feature_reindex.py`). Pruning is mandatory, so these tests need `-reindex` or a rewrite.
+3. **Options that conflict with mandatory pruning.** `-txindex`, `-txospenderindex` and `-reindex-chainstate` are refused on pruned nodes (`feature_reindex.py` and others). These tests need a rewrite or are skipped on purpose.
 4. **Compact blocks.** `p2p_compactblocks.py` is rejected with `bad-witness-nonce-size`.
 
 ## 5. Checklist

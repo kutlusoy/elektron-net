@@ -1662,4 +1662,12 @@ BOOST_AUTO_TEST_CASE(inactivity_check_pause_send_timeout)
     BOOST_CHECK(!connman.CheckInactivity(node, later));
 }
 
+// Names longer than MESSAGE_TYPE_SIZE overflow the V2 transport slot and assert in the V1 header.
+BOOST_AUTO_TEST_CASE(net_message_type_names_fit_wire_field)
+{
+    for (const auto& type : ALL_NET_MESSAGE_TYPES) {
+        BOOST_CHECK_MESSAGE(type.size() <= CMessageHeader::MESSAGE_TYPE_SIZE, "message type too long: " << type);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
