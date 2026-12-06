@@ -182,6 +182,7 @@ if(BUILD_GUI)
 endif()
 
 option(BUILD_BENCH "Build bench_elektron executable." OFF)
+cmake_dependent_option(BUILD_PQ_BENCH "Add the SLH-DSA verification benchmark (EIP-0002) to bench_elektron." OFF "BUILD_BENCH" OFF)
 option(BUILD_FUZZ_BINARY "Build fuzz binary." OFF)
 option(BUILD_FOR_FUZZING "Build for fuzzing. Enabling this will disable all other targets and override BUILD_FUZZ_BINARY." OFF)
 

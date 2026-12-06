@@ -15,6 +15,7 @@ contrib/pq-bench/slhdsa_verify_bench.py.
 Set PQ_TXS (default 200) for a longer run. The results are logged as "PQ-BENCH" lines.
 """
 
+import json
 import os
 import time
 
@@ -132,8 +133,29 @@ class PQMempoolLoadTest(BitcoinTestFramework):
         t0 = time.perf_counter()
         template = node.getblocktemplate({"rules": ["segwit"]})
         self.log_bench("getblocktemplate", f"{(time.perf_counter() - t0) * 1000:.0f}", "ms")
+        self.log_bench("getblocktemplate response", f"{len(json.dumps(template)) / 1e6:.2f}", "MB of JSON")
+        t0 = time.perf_counter()
+        node.getblocktemplate({"rules": ["segwit"]})
+        self.log_bench("getblocktemplate, second call", f"{(time.perf_counter() - t0) * 1000:.0f}", "ms")
+        # What the pool sends to a miner: the coinbase and the merkle branch, not the payments.
+        n_tx = len(template["transactions"]) + 1
+        self.log_bench("merkle branch length for the stratum job", f"{max(1, (n_tx - 1).bit_length())} hashes, {max(1, (n_tx - 1).bit_length()) * 32} bytes")
         self.log_bench("template payments", len(template["transactions"]))
         self.log_bench("template weight", sum(t["weight"] for t in template["transactions"]), "WU")
+
+        self.log.info("Pool load: one template per payout address against the batch call")
+        for k in (1, 10, 50):
+            scripts = ["0014" + os.urandom(20).hex() for _ in range(k)]
+            t0 = time.perf_counter()
+            batch = node.getattestationbatch({"candidates": [{"outputs": [{"scriptPubKey": sc}]} for sc in scripts]})
+            batch_s = time.perf_counter() - t0
+            self.log_bench(f"batch call, {k} payout addresses", f"{batch_s * 1000:.0f} ms, {len(json.dumps(batch)) / 1e6:.2f} MB of JSON, {len(batch['transactions'])} payments in the template")
+        for k in (1, 10):
+            t0 = time.perf_counter()
+            size = 0
+            for _ in range(k):
+                size += len(json.dumps(node.getblocktemplate({"rules": ["segwit"], "coinbaseaddress": wallet.get_address()})))
+            self.log_bench(f"one getblocktemplate per address, {k} addresses", f"{(time.perf_counter() - t0) * 1000:.0f} ms, {size / 1e6:.1f} MB of JSON")
 
         self.log.info("Mine and propagate full blocks (compact blocks)")
         rounds = 0

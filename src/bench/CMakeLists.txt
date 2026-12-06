@@ -3,7 +3,7 @@
 # file COPYING or https://opensource.org/license/mit/.
 
 add_executable(bench_elektron
-  bench_elektron.cpp
+  bench_bitcoin.cpp
   bench.cpp
   nanobench.cpp
 # Benchmarks:
@@ -55,6 +55,29 @@ add_executable(bench_elektron
   util_time.cpp
   verify_script.cpp
 )
+
+if(BUILD_PQ_BENCH)
+  enable_language(C)
+  add_library(sphincsplus_ref STATIC
+    sphincsplus/address.c
+    sphincsplus/fors.c
+    sphincsplus/hash_sha2.c
+    sphincsplus/merkle.c
+    sphincsplus/randombytes.c
+    sphincsplus/sha2.c
+    sphincsplus/sign.c
+    sphincsplus/thash_sha2_simple.c
+    sphincsplus/utils.c
+    sphincsplus/utilsx1.c
+    sphincsplus/wots.c
+    sphincsplus/wotsx1.c
+  )
+  target_compile_definitions(sphincsplus_ref PUBLIC PARAMS=sphincs-sha2-128s)
+  target_compile_options(sphincsplus_ref PRIVATE -O2 -w)
+  target_include_directories(sphincsplus_ref PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/sphincsplus)
+  target_sources(bench_elektron PRIVATE pq_verify.cpp)
+  target_link_libraries(bench_elektron sphincsplus_ref)
+endif()
 
 add_windows_application_manifest(bench_elektron)
 

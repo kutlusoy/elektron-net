@@ -97,26 +97,79 @@ Findings:
   holds about 19,000 payments, 40 blocks.
 - Compact blocks work as intended while the mempools are in sync.
 
-### Signature verification: `contrib/pq-bench/slhdsa_verify_bench.py`
+### Signature verification in the node: `src/bench/pq_verify.cpp`
 
-Measured with the SPHINCS+ reference code (sha2-128s-simple, same sizes as SLH-DSA-SHA2-128s,
-4 core container, one thread, no assembly):
+The checks run in the node's own `CCheckQueue`, the queue that validation uses for script
+checks, with the SPHINCS+ reference code (sha2-128s-simple, `src/bench/sphincsplus`, CC0;
+it is a measuring tool, not consensus code). Build and run:
+
+```bash
+cmake -B build -DBUILD_BENCH=ON -DBUILD_PQ_BENCH=ON && cmake --build build -t bench_elektron
+build/bin/bench_elektron -filter='PQVerify.*'
+```
+
+Measured on a 4 core container, one block of 469 signatures:
+
+| Threads | Per signature | Full block | Signatures/s |
+| --- | --- | --- | --- |
+| 1 (main thread) | 0.478 ms | 0.224 s | 2,091 |
+| 2 | 0.247 ms | 0.116 s | 4,056 |
+| 4 (`-par` default) | 0.127 ms | 0.060 s | 7,854 |
+
+The queue scales almost linearly (3.8 times on four cores). A full block verifies in 0.1 to
+0.2 percent of the 60 s interval on four cores. The earlier figure of 0.88 ms from
+`contrib/pq-bench/slhdsa_verify_bench.py` is the robust variant of the pyspx package and
+too high. FIPS 205 corresponds to the simple variant measured here.
+
+Consequences:
+
+- Live operation: verification is not a bottleneck.
+- Initial sync: 197,280 full blocks need about 12 hours on one thread and 3.3 hours on four.
+  Real blocks will not all be full, so this is an upper bound. Snapshot bootstrap avoids it.
+- A block full of 100-input payouts has 400 signatures and verifies in about 0.05 s on four cores.
+- The measurement covers the signature check only. The hash of the message (sighash) and
+  the script path of witness version 2 are not part of it.
+
+### Mining templates, pools and miners at full load
+
+Measured with `mempool_pq_sized_load.py` (1,200 payments in the mempool, 458 fit one block):
 
 | Quantity | Value |
 | --- | --- |
-| Verify | 0.88 ms per signature (p99 1.0 ms) |
-| Sign | about 870 ms |
-| Full block, 469 signatures | 0.41 s on one thread (0.7 % of a 60 s interval) |
+| `getblocktemplate`, one call | 70 to 81 ms, 7.66 MB of JSON |
+| `getattestationbatch`, 1, 10 or 50 payout addresses | 62 to 65 ms, 7.65 MB of JSON, independent of the number of addresses |
+| One `getblocktemplate` per payout address, 10 addresses | 623 ms, 76.6 MB of JSON |
+| Stratum job to the miner | coinbase and a merkle branch of 9 hashes (288 bytes), independent of the load |
 
-Verification is not the bottleneck while the chain is live. It matters for initial
-sync: a chain of 197,280 full blocks would need about 22 hours on one thread, about
-6 hours on four. Snapshot bootstrap (`getutxosnap`) avoids that. Parallel script check
-threads (`-par`) apply to PQ inputs like to any other.
+What a miner receives does not grow with the load. The load sits between the pool and its node.
+
+- `elektron-net-ppool` asks the node for one template per payout address, because the UTXO
+  attestation is bound to the coinbase output. With 100 different miner addresses one
+  block change means 100 calls: about 6 s of node time, 770 MB of JSON, and 100 parses of
+  7.7 MB in a single Node.js event loop. The RPC timeout in its environment files is 10 s.
+  It needs `getattestationbatch` (or a cap on the number of addresses per tip) before PQ
+  blocks are common.
+- `elektron-net-photonpool` uses `getattestationbatch` and shares the payment set between
+  candidates: one 7.7 MB call per tip, whatever the number of addresses. Its spot checks send a
+  whole block to the node (`getblocktemplate` proposal); the limit `max_check_bytes` is 8 MiB
+  and a full block is 7.6 MB as hex, so a full PQ block leaves almost no headroom.
+- A pool with a slow link to its node or with little memory feels the template size first.
+  Place the node and the pool on the same host or the same LAN.
+
+Public pools and solo miners without their own node: a miner at a public pool is not
+affected by the template size. The pool's connection decides. A full block is 3.8 MB; over a
+1 Mbit/s uplink it takes about 30 s without compact blocks, half of the 60 s interval. The
+chance that a competing block appears meanwhile is roughly 1 - exp(-t/60), 39 percent at 30
+s and 8 percent at 5 s (calculation, not a measurement). Compact blocks cut this to under a
+second as long as the payments were relayed before, which the relay measurements above show to
+be the weak point at a burst. Pools with poor links will lose more blocks than well connected
+ones, which favours large pools. Measure it with real latency before a PQ activation height is
+fixed (open phase 2).
 
 ## Open phases
 
-1. Verifier in the node: the same measurement inside `ConnectBlock` with the final
-   FIPS 205 code, SHRINCS comparison once a verifier exists.
+1. Final verifier: repeat the measurement inside `ConnectBlock` with the final FIPS 205
+   code and the sighash of witness version 2, SHRINCS comparison once a verifier exists.
 2. Relay under real network latency and the inventory trickle settings for 8 KB payments.
 3. Snapshot and IBD: UTXO set growth with 40 byte programs, snapshot size, sync time
    from a PQ-heavy chain.
