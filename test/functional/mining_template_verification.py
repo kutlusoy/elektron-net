@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 
 from test_framework.blocktools import (
+    attest_block,
     create_block,
     add_witness_commitment,
 )
@@ -271,6 +272,7 @@ class MiningTemplateVerificationTest(BitcoinTestFramework):
             height=block_0_height + 2,
             ntime=block_1["mediantime"] + 1,
         )
+        attest_block(block_2)
 
         self.valid_block_test(node, block_2)
         self.cb_missing_test(node, block_2)

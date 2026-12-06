@@ -31,6 +31,7 @@ HEADERS_RESPONSE_TIME = 2 * 60
 class P2POutEvict(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 1
+        self.extra_args = [["-testmandatoryprunedepth=100000"]]
 
     def test_outbound_eviction_unprotected(self):
         # This tests the eviction logic for **unprotected** outbound peers (that is, PeerManagerImpl::ConsiderEviction)

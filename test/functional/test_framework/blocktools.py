@@ -107,10 +107,13 @@ def set_attestation_node(node):
     """Let CBlock.solve() add the UTXO attestation of this node to blocks that build on its tip."""
     global _attestation_node
     _attestation_node = node
-    CBlock.attest_hook = _attest_block if node is not None else None
+    CBlock.attest_hook = attest_block if node is not None else None
 
 
-def _attest_block(block):
+def attest_block(block):
+    """Add the UTXO attestation of the attestation node to a block that builds on its tip."""
+    if not block.vtx:
+        return
     consistent = block.hashMerkleRoot == block.calc_merkle_root()
     try:
         attested = from_hex(CBlock(), _attestation_node.attestblock(block.serialize().hex()))
@@ -135,14 +138,6 @@ def create_block(hashprev=None, coinbase=None, *, ntime=None, height=None, versi
         block.nBits = REGTEST_N_BITS
     if coinbase is None:
         coinbase = create_coinbase(height=height or tmpl["height"])
-        # The attestation and witness commitment outputs come from the template and
-        # are only valid for the transactions the template was built for.
-        if tmpl.get('coinbase_required_outputs') is not None:
-            coinbase.vout[0].nValue = tmpl['coinbasevalue']
-            for out in tmpl['coinbase_required_outputs']:
-                coinbase.vout.append(CTxOut(out['value'], bytes.fromhex(out['scriptPubKey'])))
-            coinbase.wit.vtxinwit = [CTxInWitness()]
-            coinbase.wit.vtxinwit[0].scriptWitness.stack = [ser_uint256(0)]
     block.vtx.append(coinbase)
     if txlist:
         for tx in txlist:

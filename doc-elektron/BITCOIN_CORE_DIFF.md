@@ -301,7 +301,7 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 #### `src/net_processing.cpp` ●
 
 - `MaybeRequestSnapshot()`: scheduler every 60 s; trigger when `header - tip >= MANDATORY_PRUNE_DEPTH`.
-- **`awaiting_snapshot_bootstrap`**: skips historical block download only when sync gap to checkpoint **> `MANDATORY_PRUNE_DEPTH`** or local snapshot exists — does **not** block IBD while history is still within retention.
+- **`awaiting_snapshot_bootstrap`**: skips historical block download only when sync gap to checkpoint **> `MANDATORY_PRUNE_DEPTH`** or a local snapshot **above the active tip** exists (the node's own older checkpoint snapshots do not count) — does **not** block IBD while history is still within retention.
 - Snapshot download: writes `.hash` on `UTXOSNAPSHOT`; completes rename only if sidecar present.
 - Snapshot download state machine, stall detection (30 min), chunk requests in `SendMessages`.
 - Handlers for four new message types; `GETUTXOSNAPSHOT` only serves checkpoints with valid `.hash`.
@@ -346,6 +346,7 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 - GBT: `coinbase_required_outputs` (witness + UTXO attestation).
 - `generate` / `generateblock` / `getblocktemplate`: explicit RPC error if `createNewBlock` fails (attestation error).
 - Allows mining with zero peers on fresh network (warning only).
+- `attestblock` (hidden, regtest only): adds the UTXO attestation of the next block to a block that builds on the tip. Used by the functional test framework.
 
 #### `src/rpc/blockchain.cpp` ○
 
@@ -369,7 +370,7 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 
 #### `src/chainparams.cpp`, `chainparamsbase.cpp`, `kernel/chainparams.cpp` ●
 
-- Regtest-only `-testpqactivationheight=<n>` sets `PQActivationHeight`.
+- Regtest-only `-testpqactivationheight=<n>` sets `PQActivationHeight`; `-testmandatoryprunedepth=<n>` sets the checkpoint interval and first pruning height (default 100).
 
 ---
 

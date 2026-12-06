@@ -40,7 +40,7 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 3
-        self.extra_args = [['-prune=550'], [], []]
+        self.extra_args = [a + ["-testmandatoryprunedepth=100000"] for a in [['-prune=550'], [], []]]
 
     def disconnect_all(self):
         self.disconnect_nodes(0, 1)

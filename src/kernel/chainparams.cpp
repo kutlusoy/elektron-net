@@ -614,6 +614,10 @@ public:
         m_assumed_chain_state_size = 0;
 
         if (opts.pq_activation_height) consensus.PQActivationHeight = *opts.pq_activation_height;
+        if (opts.mandatory_prune_depth) {
+            consensus.MandatoryPruneDepth = *opts.mandatory_prune_depth;
+            nPruneAfterHeight = *opts.mandatory_prune_depth;
+        }
 
         for (const auto& [dep, height] : opts.activation_heights) {
             switch (dep) {

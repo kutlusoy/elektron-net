@@ -54,6 +54,14 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
         options.pq_activation_height = *height;
     }
 
+    if (const auto arg{args.GetArg("-testmandatoryprunedepth")}) {
+        const auto depth{ToIntegral<uint32_t>(*arg)};
+        if (!depth || *depth < 1 || *depth > 100'000'000) {
+            throw std::runtime_error(strprintf("Invalid value (%s) for -testmandatoryprunedepth=n.", *arg));
+        }
+        options.mandatory_prune_depth = *depth;
+    }
+
     for (const std::string& arg : args.GetArgs("-testactivationheight")) {
         const auto found{arg.find('@')};
         if (found == std::string::npos) {

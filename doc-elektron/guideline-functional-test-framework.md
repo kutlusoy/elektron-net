@@ -22,6 +22,8 @@ The functional test framework was inherited from Bitcoin Core and did not run ag
 | Regtest difficulty | `REGTEST_N_BITS` is `0x207fffff` again: regtest sets `PowLimitFixActivationHeight = -1`, so the bits are constant regardless of block timing |
 | Coinbase reward | `create_coinbase` pays 5 coins with the regtest halving period |
 | `create_block` | with a `getblocktemplate` result it adds the attestation and witness commitment outputs from `coinbase_required_outputs` and the 32-byte witness nonce. They are valid only for the transactions the template was built for |
+| Hand-built blocks | the regtest-only hidden RPC `attestblock` adds the attestation of the next block to a block that builds on the tip; `CBlock.solve()` calls it through `set_attestation_node()`, `attest_block()` does it explicitly |
+| Regtest checkpoint interval | `-testmandatoryprunedepth=<n>` (regtest only) raises the checkpoint interval of 100 blocks for tests that sync longer chains |
 | Regtest forks | `create_empty_fork` lets the node build the blocks and `submit_fork` makes the node consider them |
 | `getblocktemplate` | `coinbase_required_outputs` and `coinbase_script_sig_prefix` are documented in the RPC result, which fixes the RPC self-check |
 
@@ -39,18 +41,21 @@ Single tests accept `--configfile=<build>/test/config.ini`.
 
 Elektron Net should move away from Bitcoin assumptions, so a test is repaired when it covers behaviour that matters for the rehearsals (reorg, restart, snapshot, mining, wallet, P2P between old and new nodes) and removed when it covers something that cannot exist here.
 
-Passing after repair: `mempool_reorg.py`, `feature_assumeutxo.py`, `rpc_blockchain.py`, `rpc_generate.py`, `rpc_help.py`, `feature_muhash_attestation_activation.py`, `feature_generateblock_utxo_attestation.py`, `feature_utxo_attestation_intra_block_chain.py`, `rpc_getattestationbatch.py`, `rpc_dumptxoutset_rollback_muhash.py`, `feature_reindex_init.py`, `wallet_reindex.py`, `mempool_resurrect.py`, `mempool_truc.py`, `mempool_updatefromblock.py`, `mempool_packages.py`, `mempool_ephemeral_dust.py`, `wallet_v3_txs.py`, `feature_includeconf.py`, `feature_settings.py`, `rpc_users.py`, `rpc_whitelist.py`.
+Passing after repair: `mining_basic.py`, `mining_template_verification.py`, `p2p_handshake.py`, `p2p_leak.py`, `p2p_compactblocks.py`, `p2p_invalid_block.py`, `p2p_eviction.py`, `p2p_invalid_messages.py`, `p2p_mutated_blocks.py`, `mempool_reorg.py`, `feature_assumeutxo.py`, `rpc_blockchain.py`, `rpc_generate.py`, `rpc_help.py`, `feature_muhash_attestation_activation.py`, `feature_generateblock_utxo_attestation.py`, `feature_utxo_attestation_intra_block_chain.py`, `rpc_getattestationbatch.py`, `rpc_dumptxoutset_rollback_muhash.py`, `feature_reindex_init.py`, `wallet_reindex.py`, `mempool_resurrect.py`, `mempool_truc.py`, `mempool_updatefromblock.py`, `mempool_packages.py`, `mempool_ephemeral_dust.py`, `wallet_v3_txs.py`, `feature_includeconf.py`, `feature_settings.py`, `rpc_users.py`, `rpc_whitelist.py`.
 
 Removed: `rpc_txoutproof.py` (needs `-txindex`) and `rpc_gettxspendingprevout.py` (needs `-txospenderindex`). Both indexes are refused on pruned nodes and the node is always pruned.
 
 Still failing, by cause:
 
 1. **Bitcoin amounts and values in the test body.** `wallet_basic.py` (50 coins), `rpc_psbt.py`, `wallet_send.py`, `feature_utxo_set_hash.py` (fixed hashes).
-2. **Hand-built blocks.** `feature_block.py`, `p2p_segwit.py`, `mining_template_verification.py`, `p2p_compactblocks.py`, `p2p_sendheaders.py`, `p2p_invalid_block.py` build blocks without a UTXO attestation (`missing-utxo-attestation`).
+2. **Hand-built blocks on side branches.** A block needs the UTXO attestation of the state it builds on. `CBlock.solve()` asks the node (`attestblock`, regtest only) for blocks that build on the current tip, which covers tests that send block after block. Tests that create a whole chain or several branches before sending anything cannot be attested: `feature_block.py`, `p2p_sendheaders.py`, `p2p_segwit.py`.
 3. **Options that conflict with mandatory pruning.** `feature_reindex.py` (`-reindex-chainstate`), `mempool_accept.py` and `rpc_rawtransaction.py` (`-txindex`) need a rewrite of the parts that use them.
-4. **Not yet analysed.** `mining_basic.py` (a node stays at its old height after a block with a current timestamp following 200 blocks with mock time), `p2p_handshake.py`, `rpc_dumptxoutset.py`, `feature_pruning.py`.
+4. **Needs its own repair.** `p2p_ibd_stalling.py`, `p2p_initial_headers_sync.py`, `p2p_headers_sync_with_minchainwork.py`, `p2p_node_network_limited.py`, `p2p_outbound_eviction.py`, `p2p_unrequested_blocks.py`, `p2p_fingerprint.py`, `p2p_invalid_tx.py`, `p2p_v2_encrypted.py`, `p2p_sendtxrcncl.py`, `feature_nulldummy.py`, `feature_segwit.py`, `rpc_dumptxoutset.py`, `feature_pruning.py`. Several sync a chain longer than the checkpoint interval of regtest (100 blocks); a fresh node then waits for a snapshot instead of requesting blocks. These tests start the node with `-testmandatoryprunedepth=100000`.
 
 ## 4.1 Findings on the node
+
+- A node in initial block download that had written its own checkpoint snapshot stopped requesting blocks at the next checkpoint, because any snapshot file counted as a bootstrap source (`net_processing.cpp`). Only a snapshot above the active tip counts now.
+- Every Elektron Net node is pruned, so limited peers are always desired (`NODE_NETWORK_LIMITED_ALLOW_CONN_BLOCKS` is 10,000,000). The 24 hour window of `p2p_handshake.py` was replaced by a check of this behaviour.
 
 - `verifychain` with check level 4 reported every healthy chain as corrupted (`bad-utxo-attestation`). The scratch reconnect of `CVerifyDB` validated the attestation against the real tip instead of the parent state. `ConnectBlock` now skips the attestation check when `update_muhash` is false, which only the scratch check uses. Normal block validation is unchanged. See `fix-report-verifychain-level4-attestation.md`.
 - Forks that a test builds with `create_empty_fork` are relayed to connected nodes while they are made. The helper invalidates them on the peers passed with `peers=` and `submit_fork()` reconsiders them there.

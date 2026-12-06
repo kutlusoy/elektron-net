@@ -47,6 +47,7 @@ class P2PIBDStallingTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
         self.num_nodes = 1
+        self.extra_args = [["-testmandatoryprunedepth=100000"]]
 
     def run_test(self):
         NUM_BLOCKS = 1025

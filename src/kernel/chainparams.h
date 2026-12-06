@@ -153,6 +153,7 @@ public:
         bool fastprune{false};
         bool enforce_bip94{false};
         std::optional<int> pq_activation_height{};
+        std::optional<unsigned int> mandatory_prune_depth{};
     };
 
     static std::unique_ptr<const CChainParams> RegTest(const RegTestOptions& options);
