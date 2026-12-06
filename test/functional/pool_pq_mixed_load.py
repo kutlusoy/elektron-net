@@ -468,6 +468,208 @@ path = "{workdir / 'photond.db'}"
         self.log_bench("pool peak memory over the whole run", f"{self.peak_rss_mb(pool.pid):.0f} MB")
         self.stop_proc(pool)
 
+    # --- photonpool: the money of the three modes -----------------------------------------
+
+    def submit_kind(self, sim, k, kind):
+        with sim.lock:
+            seen = len(sim.events)
+        sim.command(cmd="submit", client=k, kind=kind)
+
+        def got():
+            with sim.lock:
+                return any(e["ev"] == "submit" and e["client"] == k for e in sim.events[seen:])
+        self.wait_until(got, timeout=60, check_interval=0.02)
+        with sim.lock:
+            return [e for e in sim.events[seen:] if e["ev"] == "submit" and e["client"] == k][0]
+
+    def find_block(self, sim, k):
+        """Client k submits shares that are blocks until the node has one more block; returns the milliseconds."""
+        node = self.nodes[0]
+        height = node.getblockcount()
+        for _ in range(40):
+            t0 = time.time()
+            res = self.submit_kind(sim, k, "block")
+            if not res["ok"]:
+                time.sleep(0.2)
+                continue
+            try:
+                self.wait_until(lambda: node.getblockcount() > height, timeout=5, check_interval=0.01)
+            except AssertionError:
+                continue
+            ms = (time.time() - t0) * 1000
+            tip = node.getbestblockhash()
+            self.wait_until(lambda: sim.clients_on(swap_words(tip)) == len(sim.first), timeout=120, check_interval=0.1)
+            return ms
+        raise AssertionError(f"client {k} found no block")
+
+    def align_era(self, burner, offset=5):
+        """The subsidy halves every 150 blocks on regtest: start a phase early in an era so that it keeps one subsidy."""
+        node = self.nodes[0]
+        while node.getblockcount() % 150 != offset:
+            self.generateblock(node, output=burner, transactions=[], sync_fun=self.no_op)
+        return 5 * COIN >> (node.getblockcount() // 150)
+
+    def ledger(self, workdir):
+        return sqlite3.connect(str(workdir / "photond.db"), timeout=30)
+
+    def wait_payout(self, db, accounts, burner, miners_wallet):
+        """Waits for the payout of all accounts, mines it and returns {account: leptons} that the transaction paid."""
+        node = self.nodes[0]
+        q = ",".join("?" * len(accounts))
+        self.wait_until(lambda: db.execute(f"select count(distinct account) from payout_items where account in ({q})", accounts).fetchone()[0] == len(accounts), timeout=240, check_interval=2)
+        txids = [r[0] for r in db.execute(f"select distinct p.txid from payouts p join payout_items i on i.payout_id = p.id where p.status = 'broadcast' and p.txid is not null and i.account in ({q})", accounts)]
+        mempool = node.getrawmempool()
+        self.generateblock(node, output=burner, transactions=[t for t in txids if t in mempool], sync_fun=self.no_op)
+        tip = node.getbestblockhash()
+        paid = {}
+        for txid in txids:
+            raw = node.getrawtransaction(txid, True, tip)
+            assert raw["weight"] <= 400_000, "payout is not standard"
+            self.log_bench("payout transaction", f"{raw['weight']} WU, {len(raw['vin'])} inputs, {len(raw['vout'])} outputs")
+            for o in raw["vout"]:
+                a = o["scriptPubKey"].get("address")
+                if a in accounts:
+                    paid[a] = paid.get(a, 0) + int(round(o["value"] * COIN))
+        return paid
+
+    @staticmethod
+    def window_split(db, window, distributable):
+        """The PPLNS split of photonpool (ledger::window_split), calculated again: newest minutes first, the minute that crosses the window is taken in part."""
+        taken, acc_total, current, group = {}, 0.0, None, []
+
+        def flush():
+            nonlocal acc_total, group
+            t = sum(d for _, d in group)
+            if t <= 0.0:
+                group = []
+                return False
+            room = window - acc_total
+            frac = 1.0 if t <= room else max(room / t, 0.0)
+            for a, d in group:
+                taken[a] = taken.get(a, 0.0) + d * frac
+            acc_total += t * frac
+            group = []
+            return acc_total >= window
+        done = False
+        for m, a, d in db.execute("select minute, account, diff from share_buckets where mode = 1 order by minute desc"):
+            if current is not None and current != m and flush():
+                done = True
+                break
+            current = m
+            group.append((a, d))
+        if not done:
+            flush()
+        total = sum(taken.values())
+        if total <= 0.0:
+            return {}
+        out = {a: int(distributable * d / total) for a, d in taken.items()}
+        return {a: v for a, v in out.items() if v > 0}
+
+    def photon_money(self, pool_wallet, miners_wallet, miner_addresses, burner):
+        node = self.nodes[0]
+        k = max(3, len(miner_addresses) // 3)
+        groups = {"solo": miner_addresses[:k], "pplns": miner_addresses[k:2 * k], "pps": miner_addresses[2 * k:3 * k]}
+        shares_each = int(os.environ.get("SHARES_EACH", "2"))
+        pool_addresses = [pool_wallet.getnewaddress() for _ in range(4)]
+        # Session difficulty below the network difficulty: every share is valid, only some are blocks.
+        pool, workdir = self.start_photon("photon_money", pool_addresses, "1e-12", "1e-13")
+        net_diff = float(node.getdifficulty())
+        self.log_bench("network difficulty on regtest", f"{net_diff:.3e}")
+        db = self.ledger(workdir)
+
+        # Solo: every miner finds a block; the coinbase pays the miner, no fee, no pool wallet.
+        self.log.info("photonpool solo")
+        subsidy = self.align_era(burner)
+        sim = Sim(self, self.photon_ports["solo"], groups["solo"], workdir)
+        self.wait_until(lambda: len(sim.first) == len(groups["solo"]), timeout=300, check_interval=0.5)
+        times = []
+        for i, addr in enumerate(groups["solo"]):
+            times.append(self.find_block(sim, i))
+            block = node.getblock(node.getbestblockhash(), 2)
+            cb = block["tx"][0]
+            payees = [o for o in cb["vout"] if o["scriptPubKey"].get("address")]
+            assert_equal([o["scriptPubKey"]["address"] for o in payees], [addr])
+            assert int(round(payees[0]["value"] * COIN)) >= subsidy, "the miner is paid less than the subsidy"
+        sim.stop()
+        times.sort()
+        self.log_bench("[photonpool solo] blocks found", f"{len(times)}; submit to block in the node: median {times[len(times) // 2]:.0f} ms, max {times[-1]:.0f} ms; each coinbase pays the miner directly (subsidy {subsidy} lep, no fee output)")
+        solo_rows = db.execute("select count(*), count(distinct account) from blocks where mode = 0").fetchone()
+        assert_equal(solo_rows, (len(groups["solo"]), len(groups["solo"])))
+
+        # PPS: shares are paid at once from the pool wallet. On regtest the pool never sets the share
+        # difficulty below 1e-9, above the network difficulty, so every valid share is also a block.
+        self.log.info("photonpool pps")
+        subsidy = self.align_era(burner)
+        sim = Sim(self, self.photon_ports["pps"], groups["pps"], workdir)
+        self.wait_until(lambda: len(sim.first) == len(groups["pps"]), timeout=300, check_interval=0.5)
+        for rnd in range(shares_each):
+            for i in range(len(groups["pps"])):
+                self.find_block(sim, i)
+        sim.stop()
+        shares = len(groups["pps"]) * shares_each
+        self.log_bench("[photonpool pps] shares", f"{shares} valid shares from {len(groups['pps'])} miners (each was also a block, which goes to the pool treasury)")
+        net = subsidy * 0.98
+        value = net / net_diff
+
+        def pps_balances():
+            return {a: c + p for a, c, p in db.execute("select account, confirmed, paid from balance where account in (%s)" % ",".join("?" * len(groups["pps"])), groups["pps"])}
+        self.wait_until(lambda: len(pps_balances()) == len(groups["pps"]), timeout=60, check_interval=1)
+        rows = {a: (d, c) for a, d, c in db.execute("select account, sum(diff), sum(cnt) from share_buckets where mode = 2 group by account")}
+        assert_equal(sum(c for _, c in rows.values()), shares)
+        worst = 0
+        for a, (d, c) in rows.items():
+            expected = min(d * value, net * c)
+            have = pps_balances()[a]
+            worst = max(worst, abs(have - expected) / max(expected, 1))
+            assert abs(have - expected) <= 0.0001 * expected + 5, f"{a}: PPS balance {have}, expected {expected:.0f}"
+        per_share = sum(min(d * value, net * c) for d, c in rows.values()) / shares
+        self.log_bench("[photonpool pps] credit per share", f"{per_share:.0f} lep (share difficulty / network difficulty x subsidy x 0.98, at most a whole block); the {len(rows)} balances agree with the formula, largest deviation {worst:.2e}")
+        paid = self.wait_payout(db, groups["pps"], burner, miners_wallet)
+        for a in groups["pps"]:
+            assert_equal(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)), paid[a])
+            assert_equal(db.execute("select paid from balance where account = ?", (a,)).fetchone()[0], paid[a])
+        self.log_bench("[photonpool pps] payout", f"{len(paid)} miners, {sum(paid.values())} lep in one transaction; transaction, ledger and wallets agree")
+
+        # PPLNS: every block is split over the shares in the window; credits are paid after maturity.
+        self.log.info("photonpool pplns")
+        self.align_era(burner)
+        sim = Sim(self, self.photon_ports["pplns"], groups["pplns"], workdir)
+        self.wait_until(lambda: len(sim.first) == len(groups["pplns"]), timeout=300, check_interval=0.5)
+        expected_total = {}
+        blocks = 0
+        max_dev = 0
+        for rnd in range(shares_each):
+            for i in range(len(groups["pplns"])):
+                ms = self.find_block(sim, i)
+                block_hash = node.getbestblockhash()
+                block = node.getblock(block_hash, 2)
+                reward = int(round(sum(o["value"] for o in block["tx"][0]["vout"]) * COIN))
+                self.wait_until(lambda: db.execute("select count(*) from blocks where hash = ? and mode = 1", (block_hash,)).fetchone()[0] == 1, timeout=60, check_interval=0.2)
+                assert_equal(db.execute("select reward from blocks where hash = ?", (block_hash,)).fetchone()[0], reward)
+                credits = {a: v for a, v in db.execute("select account, amount from credits where block_hash = ?", (block_hash,))}
+                expected = self.window_split(db, 2 * net_diff, int(reward * 0.99))
+                # The pool sums floating point numbers in the order of a hash map, so the last digit can differ by 1 lepton.
+                assert_equal(sorted(credits), sorted(expected))
+                for a, v in credits.items():
+                    assert abs(v - expected[a]) <= 1, f"{a}: credit {v}, calculated {expected[a]}"
+                    max_dev = max(max_dev, abs(v - expected[a]))
+                for a, v in credits.items():
+                    expected_total[a] = expected_total.get(a, 0) + v
+                blocks += 1
+                if blocks == 1:
+                    self.log_bench("[photonpool pplns] first block", f"{len(block['tx']) - 1} transactions, reward {reward} lep, node has it {ms:.0f} ms after the share")
+        sim.stop()
+        self.log_bench("[photonpool pplns] blocks", f"{blocks} blocks by {len(groups['pplns'])} miners; for every block the credits equal the window split of the shares, calculated again independently (largest deviation {max_dev} lep, from the order of floating point sums)")
+        for _ in range(101):
+            self.generateblock(node, output=burner, transactions=[], sync_fun=self.no_op)
+        paid = self.wait_payout(db, list(expected_total), burner, miners_wallet)
+        for a, v in expected_total.items():
+            assert_equal(paid[a], v)
+            assert_equal(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)), v)
+        self.log_bench("[photonpool pplns] payout", f"{len(paid)} miners, {sum(paid.values())} lep after maturity; transaction, ledger and wallets agree")
+        self.log_bench("photonpool peak memory over the money run", f"{self.peak_rss_mb(pool.pid):.0f} MB")
+        self.stop_proc(pool)
+
     def run_photon(self, pool_wallet, miners_wallet, miner_addresses, burner):
         pool_addresses = [pool_wallet.getnewaddress() for _ in range(4)]
         # PPS needs a funded pool wallet (reserve_min): four block rewards go to the pool wallet and mature.
@@ -482,6 +684,8 @@ path = "{workdir / 'photond.db'}"
             self.log.info(f"photonpool, mode {mode}: jobs")
             self.job_rounds(f"photonpool {mode}", None, self.photon_ports[mode], miner_addresses, burner, stop_pool=False, pool=pool, workdir=workdir)
         self.stop_proc(pool)
+        if not os.environ.get("SKIP_PAYOUT"):
+            self.photon_money(pool_wallet, miners_wallet, miner_addresses, burner)
 
     def run_test(self):
         which = os.environ.get("POOL", "ppool")
