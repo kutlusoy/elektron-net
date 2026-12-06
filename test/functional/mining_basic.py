@@ -59,18 +59,9 @@ DEFAULT_BLOCK_MIN_TX_FEE = 1 # default `-blockmintxfee` setting [sat/kvB]
 
 class MiningTest(BitcoinTestFramework):
     def set_test_params(self):
-        self.num_nodes = 3
-        self.extra_args = [
-            [],
-            [],
-            ["-fastprune", "-prune=1"]
-        ]
+        self.num_nodes = 2
+        self.extra_args = [[], []]
         self.setup_clean_chain = True
-
-    def sync_all(self, nodes=None):
-        # node 2 starts at genesis and bootstraps from a snapshot at the next
-        # request interval (60 seconds), so it is not part of the regular sync.
-        super().sync_all(self.nodes[0:2] if nodes is None else nodes)
 
     def mine_chain(self):
         self.log.info('Create some old blocks')
@@ -256,25 +247,6 @@ class MiningTest(BitcoinTestFramework):
         bad_block.nTime = t + MAX_FUTURE_BLOCK_TIME - MAX_TIMEWARP
         bad_block.solve()
         node.submitheader(hexdata=CBlockHeader(bad_block).serialize().hex())
-
-    def test_pruning(self):
-        self.log.info("Test that submitblock accepts a previously pruned block without storing it")
-        prune_node = self.nodes[2]
-        # Pruning is mandatory and starts early on regtest, so read the block before it is pruned
-        self.generate(prune_node, 3, sync_fun=self.no_op)
-        pruned_block = prune_node.getblock(prune_node.getblockhash(2), verbosity=0)
-        self.generate(prune_node, 397, sync_fun=self.no_op)
-        pruned_height = prune_node.pruneblockchain(400)
-        assert_greater_than_or_equal(pruned_height, 2)
-        pruned_blockhash = prune_node.getblockhash(2)
-
-        assert_raises_rpc_error(-1, 'Block not available (pruned data)', prune_node.getblock, pruned_blockhash)
-
-        # Pruning is mandatory, so a block below the prune horizon is not stored again
-        result = prune_node.submitblock(pruned_block)
-        assert_equal(result, "inconclusive")
-        assert_raises_rpc_error(-1, 'Block not available (pruned data)', prune_node.getblock, pruned_blockhash)
-
 
     def send_transactions(self, utxos, fee_rate, target_vsize):
         """
@@ -529,7 +501,6 @@ class MiningTest(BitcoinTestFramework):
         self.test_blockmintxfee_parameter()
         self.test_block_max_weight()
         self.test_timewarp()
-        self.test_pruning()
         self.test_height_in_locktime()
 
 

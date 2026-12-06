@@ -8,10 +8,9 @@ Test stalling logic during IBD
 
 import time
 
-from test_framework.blocktools import (
-        create_block,
-)
 from test_framework.messages import (
+        CBlock,
+        from_hex,
         MSG_BLOCK,
         MSG_TYPE_MASK,
 )
@@ -46,26 +45,22 @@ class P2PStaller(P2PDataStore):
 class P2PIBDStallingTest(BitcoinTestFramework):
     def set_test_params(self):
         self.setup_clean_chain = True
-        self.num_nodes = 1
-        self.extra_args = [["-testmandatoryprunedepth=100000"]]
+        # Node 1 builds the chain; every block needs the UTXO attestation of the state it builds on
+        self.num_nodes = 2
+        self.extra_args = [["-testmandatoryprunedepth=100000"]] * 2
+
+    def setup_network(self):
+        self.setup_nodes()
 
     def run_test(self):
         NUM_BLOCKS = 1025
         NUM_PEERS = 5
         node = self.nodes[0]
-        tip = int(node.getbestblockhash(), 16)
-        blocks = []
-        height = 1
-        block_time = node.getblock(node.getbestblockhash())['time'] + 1
         self.log.info("Prepare blocks without sending them to the node")
-        block_dict = {}
-        for _ in range(NUM_BLOCKS):
-            blocks.append(create_block(tip, height=height, ntime=block_time))
-            blocks[-1].solve()
-            tip = blocks[-1].hash_int
-            block_time += 1
-            height += 1
-            block_dict[blocks[-1].hash_int] = blocks[-1]
+        miner = self.nodes[1]
+        hashes = self.generatetoaddress(miner, NUM_BLOCKS, miner.get_deterministic_priv_key().address, sync_fun=self.no_op)
+        blocks = [from_hex(CBlock(), miner.getblock(h, 0)) for h in hashes]
+        block_dict = {b.hash_int: b for b in blocks}
         stall_index = 0
         second_stall_index = 500
         stall_blocks = [blocks[stall_index].hash_int, blocks[second_stall_index].hash_int]
