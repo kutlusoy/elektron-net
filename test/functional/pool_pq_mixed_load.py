@@ -29,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import threading
@@ -64,8 +65,8 @@ class Sim:
         addr_file.write_text(json.dumps(addresses))
         self.proc = subprocess.Popen(
             ["node", str(test.ppool_dir / "test" / "load" / "stratum-sim.js"), "--port", str(port), "--addresses", str(addr_file), "--gap", "5"] + (["--probe-ms", str(probe_ms)] if probe_ms else []),
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(workdir / 'sim.err', 'w'), text=True, cwd=str(workdir))
-        self.log_file = open(workdir / "sim.log", "w")
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(workdir / f"sim-{port}.err", "w"), text=True, cwd=str(workdir))
+        self.log_file = open(workdir / f"sim-{port}.log", "w")
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
 
@@ -273,35 +274,39 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
     # --- scenarios ---------------------------------------------------------------------
 
     def notify_rounds(self, share_ms, pool_address, miner_addresses, burner):
-        node = self.nodes[0]
         # High session difficulty: a share for a current job is answered "Difficulty too low", a
         # share for a job the pool already dropped "Job not found" (stale); no probe share is a block.
-        pool, workdir = self.start_pool(f"pool_share{share_ms}", share_ms, pool_address, {"HOBBY_MINER_DIFFICULTY": "1000000"})
-        calls0, cpu0, node_cpu0 = self.gbt_calls(), None, self.cpu_seconds(node.process.pid)
-        t0 = time.time()
-        sim = Sim(self, self.stratum_port, miner_addresses, workdir, probe_ms=1000)
+        self.job_rounds(f"TEMPLATE_SHARE_MS={share_ms}", lambda: self.start_pool(f"pool_share{share_ms}", share_ms, pool_address, {"HOBBY_MINER_DIFFICULTY": "1000000"}),
+                        self.stratum_port, miner_addresses, burner)
+
+    def job_rounds(self, tag, start, port, miner_addresses, burner, stop_pool=True, pool=None, workdir=None):
+        """Miners connect to `port`, new blocks arrive; measures calls to the node, the time until all
+        miners hold the new job, stale shares (probe), CPU and memory. `start` returns (process, workdir)."""
+        node = self.nodes[0]
+        if pool is None:
+            pool, workdir = start()
+        calls0, t0 = self.template_calls(), time.time()
+        sim = Sim(self, port, miner_addresses, workdir, probe_ms=1000)
         n = len(miner_addresses)
         self.wait_until(lambda: len(sim.first) == n, timeout=300, check_interval=0.5)
-        connect_s = time.time() - t0
-        tag = f"TEMPLATE_SHARE_MS={share_ms}"
-        self.log_bench(f"[{tag}] {n} miners connected and got a job", f"{connect_s:.1f} s, {self.gbt_calls() - calls0} getblocktemplate calls")
+        self.log_bench(f"[{tag}] {n} miners connected and got a job", f"{time.time() - t0:.1f} s, {self.template_calls() - calls0} template calls to the node")
         time.sleep(3)
         sim.command(cmd="reset")
         cpu0 = self.cpu_seconds(pool.pid)
         node_cpu0 = self.cpu_seconds(node.process.pid)
         rounds = int(os.environ.get("ROUNDS", "3"))
         for r in range(rounds):
-            calls = self.gbt_calls()
+            calls = self.template_calls()
             block_hash = self.generateblock(node, output=burner, transactions=[], sync_fun=self.no_op)["hash"]
             t_block = time.time() * 1000
             prevhash = swap_words(block_hash)
             self.wait_until(lambda: sim.clients_on(prevhash) == n, timeout=300, check_interval=0.2)
             lat = [t - t_block for t in sim.times_for(prevhash)]
-            self.log_bench(f"[{tag}] new block {r + 1}", f"{self.gbt_calls() - calls} getblocktemplate calls, all {n} miners hold the new job after {max(lat):.0f} ms (median {lat[len(lat) // 2]:.0f} ms)")
+            self.log_bench(f"[{tag}] new block {r + 1}", f"{self.template_calls() - calls} template calls to the node, all {n} miners hold the new job after {max(lat):.0f} ms (median {lat[len(lat) // 2]:.0f} ms)")
         rep = sim.report()
         replies = rep["replies"]
         total = sum(replies.values())
-        stale = sum(v for k, v in replies.items() if "not found" in k)
+        stale = sum(v for k, v in replies.items() if "not found" in k.lower() or "stale" in k.lower())
         dup = sum(v for k, v in replies.items() if "uplicate" in k)
         # every miner sends one probe share per second, so a stale share is a second of stale work
         self.log_bench(f"[{tag}] probe shares during the {rounds} blocks", f"{total} shares, {stale} stale, {dup} duplicate, answers {json.dumps(replies)}")
@@ -310,7 +315,77 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         self.log_bench(f"[{tag}] CPU for the {rounds} blocks", f"pool {self.cpu_seconds(pool.pid) - cpu0:.1f} s, node {self.cpu_seconds(node.process.pid) - node_cpu0:.1f} s")
         self.log_bench(f"[{tag}] pool peak memory", f"{self.peak_rss_mb(pool.pid):.0f} MB")
         sim.stop()
-        self.stop_proc(pool)
+        if stop_pool:
+            self.stop_proc(pool)
+        return pool, workdir
+
+    # --- photonpool ---------------------------------------------------------------------
+
+    def template_calls(self):
+        with open(self.nodes[0].debug_log_path, encoding="utf-8", errors="replace") as f:
+            return sum(1 for line in f if "method=getblocktemplate" in line or "method=getattestationbatch" in line)
+
+    def start_photon(self, name, pool_addresses, initial_difficulty, min_difficulty, extra_toml=""):
+        binary = Path(os.environ.get("PHOTOND", str(self.photon_dir / "target" / "release" / "photond")))
+        workdir = Path(self.options.tmpdir) / name
+        workdir.mkdir(parents=True)
+        self.photon_ports = {m: p2p_port(10 + i) for i, m in enumerate(("solo", "pplns", "pps"))}
+        ports = "\n".join(f'[[stratum.ports]]\nlisten = "127.0.0.1:{p}"\nmode = "{m}"\n' for m, p in self.photon_ports.items())
+        addrs = ", ".join(f'"{a}"' for a in pool_addresses)
+        (workdir / "photond.toml").write_text(f"""
+[node]
+rpc_url = "http://127.0.0.1:{rpc_port(0)}"
+auth = "cookie:{self.nodes[0].chain_path / '.cookie'}"
+poll_ms = 100
+[pool]
+network = "regtest"
+payout_addresses = [{addrs}]
+min_candidates = 2
+[stratum]
+initial_difficulty = {initial_difficulty}
+min_difficulty = {min_difficulty}
+max_difficulty = 1.0e12
+require_address = true
+{ports}
+[payout]
+default_mode = "pplns"
+modes = ["solo", "pplns", "pps"]
+min_payout_leptons = 1000
+dry_run = false
+interval_secs = 10
+wallet = "pool"
+maturity_poll_secs = 5
+fee_from_explorer = false
+fee_rate = 2.0
+[payout.pps]
+enabled = true
+reserve_min = 2.0
+[registry]
+enabled = false
+[api]
+listen = "127.0.0.1:{self.api_port}"
+ui_dir = ""
+[ledger]
+path = "{workdir / 'photond.db'}"
+{extra_toml}
+""")
+        log = open(workdir / "pool.log", "w")
+        proc = subprocess.Popen([str(binary), "-c", str(workdir / "photond.toml"), "run"], cwd=str(workdir), stdout=log, stderr=subprocess.STDOUT)
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                raise AssertionError(f"photond exited: {(workdir / 'pool.log').read_text()[-3000:]}")
+            ok = 0
+            for p in self.photon_ports.values():
+                try:
+                    socket.create_connection(("127.0.0.1", p), timeout=1).close()
+                    ok += 1
+                except OSError:
+                    pass
+            if ok == len(self.photon_ports):
+                return proc, workdir
+            time.sleep(0.5)
+        raise AssertionError("photond did not start")
 
     def found_blocks_and_payout(self, pool_address, miner_addresses, burner, miners_wallet, pool_wallet):
         node = self.nodes[0]
@@ -393,11 +468,34 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         self.log_bench("pool peak memory over the whole run", f"{self.peak_rss_mb(pool.pid):.0f} MB")
         self.stop_proc(pool)
 
+    def run_photon(self, pool_wallet, miners_wallet, miner_addresses, burner):
+        pool_addresses = [pool_wallet.getnewaddress() for _ in range(4)]
+        # PPS needs a funded pool wallet (reserve_min): four block rewards go to the pool wallet and mature.
+        # The chain must also be beyond the attestation fix height (110 on regtest).
+        for _ in range(4):
+            self.generateblock(self.nodes[0], output=pool_addresses[0], transactions=[], sync_fun=self.no_op)
+        while self.nodes[0].getblockcount() < 215:
+            self.generateblock(self.nodes[0], output=burner, transactions=[], sync_fun=self.no_op)
+        self.log_bench("pool wallet before the run", f"{pool_wallet.getbalance()} ELEK spendable")
+        pool, workdir = self.start_photon("photon_jobs", pool_addresses, 1000000, 1000000)
+        for mode in ("solo", "pplns", "pps"):
+            self.log.info(f"photonpool, mode {mode}: jobs")
+            self.job_rounds(f"photonpool {mode}", None, self.photon_ports[mode], miner_addresses, burner, stop_pool=False, pool=pool, workdir=workdir)
+        self.stop_proc(pool)
+
     def run_test(self):
-        ppool = os.environ.get("PPOOL_DIR")
-        if not ppool or not (Path(ppool) / "dist" / "main.js").exists():
-            raise SkipTest("PPOOL_DIR with a built elektron-net-ppool is needed")
-        self.ppool_dir = Path(ppool)
+        which = os.environ.get("POOL", "ppool")
+        if which == "photonpool":
+            photon = os.environ.get("PHOTON_DIR")
+            if not photon or not (Path(os.environ.get("PHOTOND", str(Path(photon) / "target" / "release" / "photond")))).exists():
+                raise SkipTest("PHOTON_DIR with a release build of elektron-net-photonpool is needed")
+            self.photon_dir = Path(photon)
+            self.ppool_dir = Path(os.environ["PPOOL_DIR"])  # the simulated miners
+        else:
+            ppool = os.environ.get("PPOOL_DIR")
+            if not ppool or not (Path(ppool) / "dist" / "main.js").exists():
+                raise SkipTest("PPOOL_DIR with a built elektron-net-ppool is needed")
+            self.ppool_dir = Path(ppool)
         self.stratum_port, self.api_port = p2p_port(8), p2p_port(9)
         total = int(os.environ.get("PQ_TXS", "300"))
         miners = int(os.environ.get("MINERS", "100"))
@@ -413,6 +511,10 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
 
         wallet = MiniWallet(node)
         self.build_mempool(wallet, total)
+
+        if which == "photonpool":
+            self.run_photon(pool_wallet, miners_wallet, miner_addresses, burner)
+            return
 
         self.log.info("Template sharing")
         if not os.environ.get("SKIP_NOSHARE"):
