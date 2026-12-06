@@ -38,14 +38,12 @@ Done on the branch `DOAPQ` of each repository:
 | `elektron-net-photonpool` | `config.rs`, `photon/gateway.rs`: `tbe` and `rbe`; example configuration, unit test and Python tests |
 | `elektron-net-pool`, `elektron-net-ppool` | `elektron-network.ts`: `elektronRegtest` uses `rbe`, new `elektronTestnet` with `tbe`; `NETWORK=testnet` in the address validator, `StratumV1Client` and (ppool) `resolveConfiguredNetwork`; spec for the three networks |
 
-Still open, because these decode or build addresses and MUST use the new HRPs on test networks. The locations are starting points: `elektron-net-mobile` was searched for `bcrt`, the others come from the impact report of EIP-2 and have to be confirmed by a search for `tb`, `tb1` and `bcrt`.
+| `elektron-net-mobile` | testnet flavor `BECH32_HRP` is `tbe`, `AddressCheck` default, `LogSanitizer`, contract file (`regtest_hrp` is `rbe`), unit and integration tests, plans |
+| `elektron-net-electrs` | documentation only: electrs works on script hashes and never parses an address |
+| `elektron-net-electrum` | documentation only: the test network classes still carry Bitcoin testnet parameters, so their HRPs change together with the rest of the fork (`tbe`, `rbe`, BOLT11 `lntbe`, `lnrbe`) |
+| EIP-2 documents | PQ addresses on test networks are `tbe1z...` and `rbe1z...` (75 characters there, 74 on mainnet) |
 
-| Repository | Where |
-|---|---|
-| `elektron-net-mobile` | `wallet/Bech32.kt`, `wallet/AddressCheck.kt` (prefix per network), `node/LogSanitizer.kt`, `native-build/contract/contract.json`, `doc-elektron/guideline-mobile-fullnode-wallet-plan.md` |
-| `elektron-net-electrum` | chain constants of the test networks (`electrum/constants.py`, `electrum/bitcoin.py`) |
-| `elektron-net-electrs` | `rust-bitcoin` `Network` mapping, only where addresses are shown or parsed (`guideline-electrs-fork-integration.md`) |
-| EIP-2 documents | PQ addresses on test networks are `tbe1z...` and `rbe1z...` (the length is 75 characters there, 74 on mainnet) |
+The mobile testnet flavor still starts the node with `-testnet` (Testnet), not Testnet4.
 
 ## 4. Checklist
 
@@ -54,5 +52,7 @@ Still open, because these decode or build addresses and MUST use the new HRPs on
 - [x] Test framework and functional tests
 - [x] Whitepaper and project documents
 - [x] Explorer and pools: HRPs of the test networks
-- [ ] Mobile wallet, Electrum fork, electrs: HRPs of the test networks
+- [x] Mobile wallet, electrs, EIP-2 documents
+- [ ] Electrum fork: fork the test network classes with the HRPs `tbe` and `rbe`
+- [ ] Mobile testnet flavor: switch to Testnet4 (`-testnet4`)
 - [ ] Testnet4 seeds, faucet and explorer links with the new address format
