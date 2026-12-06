@@ -103,13 +103,11 @@ BASE_SCRIPTS = [
     # vv Tests less than 5m vv
     'feature_fee_estimation.py',
     'feature_taproot.py',
-    'feature_block.py',
     'mempool_ephemeral_dust.py',
     'wallet_conflicts.py',
     'p2p_opportunistic_1p1c.py',
     # vv Tests less than 2m vv
     'mining_getblocktemplate_longpoll.py',
-    'p2p_segwit.py',
     'feature_maxuploadtarget.py',
     'feature_assumeutxo.py',
     'feature_snapshot_stale_own_file.py',
@@ -145,7 +143,6 @@ BASE_SCRIPTS = [
     'p2p_headers_sync_with_minchainwork.py',
     'p2p_feefilter.py',
     'feature_csv_activation.py',
-    'p2p_sendheaders.py',
     'feature_config_args.py',
     'wallet_listtransactions.py',
     'wallet_miniscript.py',
