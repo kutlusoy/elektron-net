@@ -64,6 +64,45 @@ BOOST_FIXTURE_TEST_CASE(SubtractFee, TestChain100Setup)
     BOOST_CHECK_EQUAL(fee, check_tx(fee + 123));
 }
 
+static CTxDestination PQDest(size_t program_size)
+{
+    return WitnessUnknown{2, std::vector<unsigned char>(program_size, 0x42)};
+}
+
+static util::Result<CreatedTransactionResult> PayTo(CWallet& wallet, const CTxDestination& dest, const CCoinControl& coin_control = {})
+{
+    LOCK(wallet.cs_wallet);
+    return CreateTransaction(wallet, {CRecipient{dest, COIN, /*subtract_fee=*/false}}, /*change_pos=*/std::nullopt, coin_control);
+}
+
+BOOST_FIXTURE_TEST_CASE(pq_address_guard_before_activation, TestChain100Setup)
+{
+    CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+    auto wallet = CreateSyncedWallet(*m_node.chain, WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain()), coinbaseKey);
+
+    BOOST_CHECK(IsPQDestination(PQDest(40)));
+    BOOST_CHECK(!IsPQDestination(PQDest(32)));
+    BOOST_CHECK(!IsPQDestination(WitnessUnknown{3, std::vector<unsigned char>(40, 0x42)}));
+
+    BOOST_CHECK(!PayTo(*wallet, PQDest(40)));
+    BOOST_CHECK(PayTo(*wallet, PQDest(32)));
+
+    CCoinControl coin_control;
+    coin_control.destChange = PQDest(40);
+    BOOST_CHECK(!PayTo(*wallet, PKHash{}, coin_control));
+}
+
+struct PQActiveSetup : public TestChain100Setup {
+    PQActiveSetup() : TestChain100Setup{ChainType::REGTEST, {.extra_args = {"-testpqactivationheight=50"}}} {}
+};
+
+BOOST_FIXTURE_TEST_CASE(pq_address_guard_after_activation, PQActiveSetup)
+{
+    CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+    auto wallet = CreateSyncedWallet(*m_node.chain, WITH_LOCK(Assert(m_node.chainman)->GetMutex(), return m_node.chainman->ActiveChain()), coinbaseKey);
+    BOOST_CHECK(PayTo(*wallet, PQDest(40)));
+}
+
 BOOST_FIXTURE_TEST_CASE(wallet_duplicated_preset_inputs_test, TestChain100Setup)
 {
     // Verify that the wallet's Coin Selection process does not include pre-selected inputs twice in a transaction.

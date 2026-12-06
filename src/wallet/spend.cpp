@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <common/args.h>
 #include <common/messages.h>
+#include <chainparams.h>
 #include <common/system.h>
 #include <consensus/amount.h>
 #include <consensus/validation.h>
@@ -1061,6 +1062,11 @@ bool IsDust(const CRecipient& recipient, const CFeeRate& dustRelayFee)
     return ::IsDust(CTxOut(recipient.nAmount, GetScriptForDestination(recipient.dest)), dustRelayFee);
 }
 
+static bilingual_str PQAddressNotActiveError()
+{
+    return _("Post-quantum (witness version 2) addresses cannot be paid to before their activation is confirmed on this chain");
+}
+
 static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         CWallet& wallet,
         const std::vector<CRecipient>& vecSend,
@@ -1088,6 +1094,15 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
     coin_selection_params.m_long_term_feerate = wallet.m_consolidate_feerate;
     // Static vsize overhead + outputs vsize. 4 nVersion, 4 nLocktime, 1 input count, 1 witness overhead (dummy, flag, stack size)
     coin_selection_params.tx_noinputs_size = 10 + GetSizeOfCompactSize(vecSend.size()); // bytes for output count
+
+    if (!Params().GetConsensus().PQPaymentsAllowed(wallet.GetLastBlockHeight())) {
+        for (const auto& recipient : vecSend) {
+            if (IsPQDestination(recipient.dest)) return util::Error{PQAddressNotActiveError()};
+        }
+        if (IsPQDestination(coin_control.destChange)) {
+            return util::Error{PQAddressNotActiveError()};
+        }
+    }
 
     CAmount recipients_sum = 0;
     const OutputType change_type = wallet.TransactionChangeType(coin_control.m_change_type ? *coin_control.m_change_type : wallet.m_default_change_type, vecSend);

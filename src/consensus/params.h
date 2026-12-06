@@ -170,6 +170,17 @@ struct Params {
      * announced to node/miner operators). See
      * doc-elektron/fix-report-utxo-attestation-intra-block-chain.md. */
     int IntraBlockAttestationFixActivationHeight = -1;
+    /** EIP-2 (DOA-PQ): height at which witness version 2 outputs with a 40-byte
+     * program become enforceable PQ outputs. -1 = never active. Until
+     * PQActivationHeight + PQActivationConfirmations is reached on the active
+     * chain, wallets refuse to pay to such addresses (see PQPaymentsAllowed). */
+    int PQActivationHeight = -1;
+    int PQActivationConfirmations = 6;
+    bool PQPaymentsAllowed(int tip_height) const
+    {
+        return PQActivationHeight >= 0 &&
+               int64_t{tip_height} >= int64_t{PQActivationHeight} + PQActivationConfirmations;
+    }
     /** Elektron Net: interval (in blocks) between automatic UTXO checkpoint
      * snapshots (WriteAutomaticSnapshot) and the P2P snapshot-bootstrap
      * threshold (see src/validation.h's MANDATORY_PRUNE_DEPTH, the mainnet

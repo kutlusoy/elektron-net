@@ -146,6 +146,13 @@ using CTxDestination = std::variant<CNoDestination, PubKeyDestination, PKHash, S
 /** Check whether a CTxDestination corresponds to one with an address. */
 bool IsValidDestination(const CTxDestination& dest);
 
+/** Witness version and program size of a PQ address (EIP-2). */
+static constexpr int PQ_WITNESS_VERSION{2};
+static constexpr size_t PQ_WITNESS_PROGRAM_SIZE{40};
+
+/** True for witness version 2 destinations with exactly a 40-byte program. */
+bool IsPQDestination(const CTxDestination& dest);
+
 /**
  * Parse a scriptPubKey for the destination.
  *

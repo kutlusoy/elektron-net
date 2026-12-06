@@ -613,6 +613,8 @@ public:
         m_assumed_blockchain_size = 0;
         m_assumed_chain_state_size = 0;
 
+        if (opts.pq_activation_height) consensus.PQActivationHeight = *opts.pq_activation_height;
+
         for (const auto& [dep, height] : opts.activation_heights) {
             switch (dep) {
             case Consensus::BuriedDeployment::DEPLOYMENT_SEGWIT:

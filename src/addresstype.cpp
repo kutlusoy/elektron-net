@@ -171,3 +171,10 @@ CScript GetScriptForDestination(const CTxDestination& dest)
 bool IsValidDestination(const CTxDestination& dest) {
     return std::visit(ValidDestinationVisitor(), dest);
 }
+
+bool IsPQDestination(const CTxDestination& dest)
+{
+    const auto* unknown{std::get_if<WitnessUnknown>(&dest)};
+    return unknown && unknown->GetWitnessVersion() == PQ_WITNESS_VERSION &&
+           unknown->GetWitnessProgram().size() == PQ_WITNESS_PROGRAM_SIZE;
+}
