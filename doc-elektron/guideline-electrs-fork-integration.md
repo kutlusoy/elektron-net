@@ -82,7 +82,7 @@ This resolves Open Question 1 (§6) with a concrete recommendation: no new custo
 | Extended key prefixes (xpub/xprv) | `0488B21E` / `0488ADE4` | `0488B21E` / `0488ADE4` | **Identical** |
 | Bech32 HRP | `be` | `bc` | **Differs** |
 
-And for testnet/testnet4/regtest, Elektron Net's `base58Prefixes` and `bech32_hrp` (`tb` / `bcrt`) are also byte-identical to `rust-bitcoin`'s built-in `Network::Testnet`/`Network::Regtest` values — only the genesis block, magic bytes, port numbers chosen for the *P2P* layer, and pruning/consensus parameters differ, none of which `electrs` reads.
+For testnet/testnet4/regtest, Elektron Net's `base58Prefixes` are byte-identical to `rust-bitcoin`'s built-in `Network::Testnet`/`Network::Regtest` values, while `bech32_hrp` is not: it is `tbe` (Testnet, Testnet4, Signet) and `rbe` (Regtest) instead of `tb` and `bcrt`. `electrs` indexes by script hash, so the HRP only matters where addresses are shown or parsed. Apart from that, only the genesis block, magic bytes, port numbers chosen for the *P2P* layer, and pruning/consensus parameters differ, none of which `electrs` reads.
 
 Two consequences:
 

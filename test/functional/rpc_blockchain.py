@@ -28,7 +28,7 @@ import os
 import subprocess
 import textwrap
 
-from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
+from test_framework.address import ADDRESS_RBE1_UNSPENDABLE
 from test_framework.blocktools import (
     MAX_FUTURE_BLOCK_TIME,
     TIME_GENESIS_BLOCK,
@@ -606,7 +606,7 @@ class BlockchainTest(BitcoinTestFramework):
 
         # The node builds the fork blocks itself so that they carry a valid UTXO attestation
         node.invalidateblock(old_next_hash)
-        b2_hash = [node.generateblock(ADDRESS_BCRT1_UNSPENDABLE, [], called_by_framework=True)['hash'] for _ in range(2)][-1]
+        b2_hash = [node.generateblock(ADDRESS_RBE1_UNSPENDABLE, [], called_by_framework=True)['hash'] for _ in range(2)][-1]
         node.reconsiderblock(old_next_hash)
         assert_equal(node.getblockcount(), current_height)
 

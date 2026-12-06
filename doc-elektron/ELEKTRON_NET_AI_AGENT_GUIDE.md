@@ -219,7 +219,7 @@ Values observed in the documented v4.0.x mainnet configuration (confirm on the c
 | Block target spacing | 60 seconds | `nPowTargetSpacing` |
 | Mandatory prune depth | 197280 blocks (~137 days at 60s) | `MandatoryPruneDepth` |
 | Network magic | `0xe1ec7a6e` | `pchMessageStart` |
-| Bech32 HRP | `be` | `bech32_hrp` |
+| Bech32 HRP | `be` (Testnet, Testnet4, Signet: `tbe`; Regtest: `rbe`) | `bech32_hrp` |
 | MuHash attestation activation | 137000 | `MuhashAttestationActivationHeight` |
 | Stoic Awakening end | 150000 | `StoicAwakeningEndHeight` |
 | Intra-block attestation fix | 170000 | `IntraBlockAttestationFixActivationHeight` |

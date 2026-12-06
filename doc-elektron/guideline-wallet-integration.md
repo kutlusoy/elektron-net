@@ -206,7 +206,7 @@ This should be treated as a **mandatory review item** for any wallet integration
 - [ ] A watchtower service should be added as an additional component to the existing Docker stack
 
 **Phase 4 — Testing & Rollout**
-- [ ] End-to-end testing on testnet is required (testnet chain parameters must be checked for HRP collision with Bitcoin testnet's `tb`; a dedicated testnet HRP should be assigned if needed)
+- [ ] End-to-end testing on testnet is required (the collision with Bitcoin's `tb` and `bcrt` is resolved: Testnet, Testnet4 and Signet use `tbe`, Regtest uses `rbe`, see `CHANGELOG-bech32-hrp.md`)
 - [ ] A security review of §4.4 (Base58 collision) in particular must be conducted
 - [ ] Documentation for wallet vendors should be produced (warning copy, pruning behavior, attestation model), consistent with the existing `doc-elektron/` documents
 

@@ -10,7 +10,7 @@
 
 ## 1. Purpose
 
-EIP-2 (DOA-PQ) introduces a PQ address: witness version 2 with an exactly 40-byte program, encoded with the unchanged Bech32m routine (`be1z...` on mainnet, `tb1z...` on testnet, `bcrt1z...` on regtest). Before activation such an output has no PQ authorization rule. The node already decodes version 2 addresses and accepts them as destinations, so without a guard a user could pay to an unprotected output.
+EIP-2 (DOA-PQ) introduces a PQ address: witness version 2 with an exactly 40-byte program, encoded with the unchanged Bech32m routine (`be1z...` on mainnet, `tbe1z...` on Testnet and Testnet4, `rbe1z...` on regtest). Before activation such an output has no PQ authorization rule. The node already decodes version 2 addresses and accepts them as destinations, so without a guard a user could pay to an unprotected output.
 
 This guideline describes the guard in the Core wallet (EIP-2, class W1, rule 2) and the signals services can use.
 

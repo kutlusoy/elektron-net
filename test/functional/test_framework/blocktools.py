@@ -9,7 +9,7 @@ import time
 import unittest
 
 from .address import (
-    ADDRESS_BCRT1_UNSPENDABLE,
+    ADDRESS_RBE1_UNSPENDABLE,
     address_to_scriptpubkey,
     key_to_p2sh_p2wpkh,
     key_to_p2wpkh,
@@ -145,7 +145,7 @@ def create_empty_fork(node, fork_length=FORK_LENGTH, peers=()):
         Returns the blocks as CBlock objects.
     '''
     tip = node.getbestblockhash()
-    hashes = [node.generateblock(ADDRESS_BCRT1_UNSPENDABLE, [], called_by_framework=True)['hash'] for _ in range(fork_length)]
+    hashes = [node.generateblock(ADDRESS_RBE1_UNSPENDABLE, [], called_by_framework=True)['hash'] for _ in range(fork_length)]
     synced_peers = []
     for peer in peers:
         try:

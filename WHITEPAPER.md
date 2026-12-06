@@ -374,6 +374,7 @@ If a credible quantum threat emerges, the network can soft-fork to post-quantum 
 | | Fee model | Market-based, 100 % to miner |
 | **Privacy** | Pruning window | 137 days (197,280 blocks) |
 | | Address format | Bech32m (`be1q...` / `be1p...`) |
+| | Bech32 HRP | `be` (mainnet), `tbe` (Testnet, Testnet4, Signet), `rbe` (Regtest), distinct from Bitcoin's `bc`, `tb`, `bcrt` |
 | | Default output type | P2WPKH / P2TR (Taproot) |
 | | SLIP-44 coin type | 1370 (`ELEK`) |
 | **Node** | Minimum storage | ~100 MB (Year 1) |

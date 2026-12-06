@@ -146,7 +146,7 @@ BOOST_AUTO_TEST_CASE(test_assumeutxo)
     BOOST_CHECK_EQUAL(out110.hash_serialized.ToString(), "b4c31a0217aa2f9a50dd5f3b972560b05fdbc7c73867c20eebc5880fb1eb9a9f");
     BOOST_CHECK_EQUAL(out110.m_chain_tx_count, 111U);
 
-    const auto out110_2 = *params->AssumeutxoForBlockhash(uint256{"66da30e2366d0d3665cd7350a56416e117b6262a8ef487a0107a922cb04c172c"});
+    const auto out110_2 = *params->AssumeutxoForBlockhash(uint256{"73bec2473b636d62140ba9d4ec6dc44b617ed4e5b35d1f9d11176ca801185d70"});
     BOOST_CHECK_EQUAL(out110_2.hash_serialized.ToString(), "b4c31a0217aa2f9a50dd5f3b972560b05fdbc7c73867c20eebc5880fb1eb9a9f");
     BOOST_CHECK_EQUAL(out110_2.m_chain_tx_count, 111U);
 }

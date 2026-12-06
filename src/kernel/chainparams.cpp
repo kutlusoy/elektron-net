@@ -324,7 +324,7 @@ public:
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
 
-        bech32_hrp = "tb";
+        bech32_hrp = "tbe";
 
         vFixedSeeds.clear();
 
@@ -420,7 +420,7 @@ public:
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
 
-        bech32_hrp = "tb";
+        bech32_hrp = "tbe";
 
         vFixedSeeds.clear();
 
@@ -532,7 +532,7 @@ public:
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
 
-        bech32_hrp = "tb";
+        bech32_hrp = "tbe";
 
         fDefaultConsistencyChecks = false;
         m_is_mockable_chain = false;
@@ -658,7 +658,7 @@ public:
                 .height = 110,
                 .hash_serialized = AssumeutxoHash{uint256{"b4c31a0217aa2f9a50dd5f3b972560b05fdbc7c73867c20eebc5880fb1eb9a9f"}},
                 .m_chain_tx_count = 111,
-                .blockhash = uint256{"66da30e2366d0d3665cd7350a56416e117b6262a8ef487a0107a922cb04c172c"},
+                .blockhash = uint256{"73bec2473b636d62140ba9d4ec6dc44b617ed4e5b35d1f9d11176ca801185d70"},
             },
             {
                 // For use by fuzz target src/test/fuzz/utxo_snapshot.cpp
@@ -688,7 +688,7 @@ public:
         base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
         base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
 
-        bech32_hrp = "bcrt";
+        bech32_hrp = "rbe";
 
         // Copied from Testnet4.
         m_headers_sync_params = HeadersSyncParams{
