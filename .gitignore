@@ -32,3 +32,4 @@ target/
 .claude/
 CLAUDE.md
 /mining/build
+/test/cache/
