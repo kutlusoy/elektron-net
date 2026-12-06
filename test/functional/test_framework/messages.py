@@ -848,7 +848,13 @@ class CBlock(CBlockHeader):
             return False
         return True
 
+    # Elektron Net: set by blocktools.set_attestation_node(); called before the proof of work
+    # so that a block built on the node's tip carries the UTXO attestation of its content.
+    attest_hook = None
+
     def solve(self):
+        if CBlock.attest_hook is not None:
+            CBlock.attest_hook(self)
         target = uint256_from_compact(self.nBits)
         while self.hash_int > target:
             self.nNonce += 1

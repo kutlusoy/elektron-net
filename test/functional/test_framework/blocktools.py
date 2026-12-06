@@ -100,6 +100,27 @@ def nbits_str(nbits):
 def target_str(target):
     return f"{target:064x}"
 
+_attestation_node = None
+
+
+def set_attestation_node(node):
+    """Let CBlock.solve() add the UTXO attestation of this node to blocks that build on its tip."""
+    global _attestation_node
+    _attestation_node = node
+    CBlock.attest_hook = _attest_block if node is not None else None
+
+
+def _attest_block(block):
+    consistent = block.hashMerkleRoot == block.calc_merkle_root()
+    try:
+        attested = from_hex(CBlock(), _attestation_node.attestblock(block.serialize().hex()))
+    except Exception:
+        return  # not on the tip of the node, or the node is not reachable: leave the block as it is
+    block.vtx[0] = attested.vtx[0]
+    if consistent:
+        block.hashMerkleRoot = block.calc_merkle_root()
+
+
 def create_block(hashprev=None, coinbase=None, *, ntime=None, height=None, version=None, tmpl=None, txlist=None):
     """Create a block (with regtest difficulty)."""
     block = CBlock()

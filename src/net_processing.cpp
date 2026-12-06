@@ -6772,7 +6772,11 @@ bool PeerManagerImpl::SendMessages(CNode& node)
                             for (const auto& entry : fs::directory_iterator(snapshot_dir)) {
                                 const std::string fname = entry.path().filename().string();
                                 if (fname.ends_with(".dat") && !fname.ends_with(".download") && !fname.ends_with(".failed")) {
-                                    if (fs::exists(fs::path(entry.path()) + ".hash")) {
+                                    // Only a snapshot above our own tip can bootstrap us. The node's own
+                                    // earlier checkpoint snapshots must not hold back block download.
+                                    const size_t dash_pos = fname.find('-');
+                                    const auto file_height = dash_pos == std::string::npos ? std::nullopt : ToIntegral<int>(fname.substr(0, dash_pos));
+                                    if (file_height && *file_height > active_height && fs::exists(fs::path(entry.path()) + ".hash")) {
                                         have_local_snapshot = true;
                                         break;
                                     }

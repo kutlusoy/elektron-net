@@ -22,6 +22,7 @@ import tempfile
 import time
 
 from .address import create_deterministic_address_rbe1_p2tr_op_true
+from .blocktools import set_attestation_node
 from .authproxy import JSONRPCException
 from . import coverage
 from .p2p import NetworkThread
@@ -137,6 +138,7 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
 
         try:
             self.setup()
+            set_attestation_node(self.nodes[0] if self.nodes else None)
             if self.options.test_methods:
                 self.run_test_methods()
             else:

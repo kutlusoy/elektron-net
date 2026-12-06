@@ -50,9 +50,9 @@ from test_framework.wallet import (
 )
 
 
-DIFFICULTY_ADJUSTMENT_INTERVAL = 144
+DIFFICULTY_ADJUSTMENT_INTERVAL = 2016
 MAX_FUTURE_BLOCK_TIME = 2 * 3600
-MAX_TIMEWARP = 600
+MAX_TIMEWARP = 60  # src/consensus/consensus.h
 VERSIONBITS_TOP_BITS = 0x20000000
 VERSIONBITS_DEPLOYMENT_TESTDUMMY_BIT = 28
 DEFAULT_BLOCK_MIN_TX_FEE = 1 # default `-blockmintxfee` setting [sat/kvB]
@@ -66,6 +66,11 @@ class MiningTest(BitcoinTestFramework):
             ["-fastprune", "-prune=1"]
         ]
         self.setup_clean_chain = True
+
+    def sync_all(self, nodes=None):
+        # node 2 starts at genesis and bootstraps from a snapshot at the next
+        # request interval (60 seconds), so it is not part of the regular sync.
+        super().sync_all(self.nodes[0:2] if nodes is None else nodes)
 
     def mine_chain(self):
         self.log.info('Create some old blocks')
@@ -253,19 +258,22 @@ class MiningTest(BitcoinTestFramework):
         node.submitheader(hexdata=CBlockHeader(bad_block).serialize().hex())
 
     def test_pruning(self):
-        self.log.info("Test that submitblock stores previously pruned block")
+        self.log.info("Test that submitblock accepts a previously pruned block without storing it")
         prune_node = self.nodes[2]
-        self.generate(prune_node, 400, sync_fun=self.no_op)
+        # Pruning is mandatory and starts early on regtest, so read the block before it is pruned
+        self.generate(prune_node, 3, sync_fun=self.no_op)
         pruned_block = prune_node.getblock(prune_node.getblockhash(2), verbosity=0)
+        self.generate(prune_node, 397, sync_fun=self.no_op)
         pruned_height = prune_node.pruneblockchain(400)
         assert_greater_than_or_equal(pruned_height, 2)
         pruned_blockhash = prune_node.getblockhash(2)
 
         assert_raises_rpc_error(-1, 'Block not available (pruned data)', prune_node.getblock, pruned_blockhash)
 
+        # Pruning is mandatory, so a block below the prune horizon is not stored again
         result = prune_node.submitblock(pruned_block)
         assert_equal(result, "inconclusive")
-        assert_equal(prune_node.getblock(pruned_blockhash, verbosity=0), pruned_block)
+        assert_raises_rpc_error(-1, 'Block not available (pruned data)', prune_node.getblock, pruned_blockhash)
 
 
     def send_transactions(self, utxos, fee_rate, target_vsize):

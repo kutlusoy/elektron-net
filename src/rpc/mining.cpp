@@ -308,6 +308,46 @@ static RPCMethod generatetoaddress()
     };
 }
 
+static RPCMethod attestblock()
+{
+    return RPCMethod{"attestblock",
+        "Regtest only. Replace the UTXO attestation in the coinbase of a block that builds on the current tip and fix its merkle root.\n"
+        "Functional tests that build blocks by hand use it, because every block carries an attestation of the UTXO set.\n",
+        {
+            {"hexdata", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The block, hex-encoded"},
+        },
+        RPCResult{RPCResult::Type::STR_HEX, "", "The block with the attestation, hex-encoded"},
+        RPCExamples{""},
+        [&](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    if (chainman.GetParams().GetChainType() != ChainType::REGTEST) {
+        throw JSONRPCError(RPC_MISC_ERROR, "attestblock is only available on regtest");
+    }
+    CBlock block;
+    if (!DecodeHexBlk(block, request.params[0].get_str())) {
+        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Block decode failed");
+    }
+    if (block.vtx.empty() || !block.vtx[0]->IsCoinBase()) {
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "The block has no coinbase");
+    }
+    {
+        LOCK(chainman.GetMutex());
+        const CBlockIndex* tip{chainman.ActiveChain().Tip()};
+        if (block.hashPrevBlock != tip->GetBlockHash()) {
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "The block does not build on the current tip");
+        }
+        if (!RegenerateUTXOAttestation(block, tip->nHeight + 1, chainman)) {
+            throw JSONRPCError(RPC_INTERNAL_ERROR, "UTXO attestation error");
+        }
+    }
+    DataStream ss;
+    ss << TX_WITH_WITNESS(block);
+    return HexStr(ss);
+},
+    };
+}
+
 static RPCMethod generateblock()
 {
     return RPCMethod{"generateblock",
@@ -1460,6 +1500,7 @@ void RegisterMiningRPCCommands(CRPCTable& t)
         {"hidden", &generatetoaddress},
         {"hidden", &generatetodescriptor},
         {"hidden", &generateblock},
+        {"hidden", &attestblock},
         {"hidden", &generate},
     };
     for (const auto& c : commands) {
