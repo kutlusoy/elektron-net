@@ -1,11 +1,19 @@
 # Benchmark Results: Pool Load with Mixed Normal and PQ-sized Transactions
 
-Status: `ppool` (PPLNS) measured with 6,000 mixed transactions and 100 miners (runs A and B), stale work and block detection (run C). `pool` (solo) and `photonpool` (solo, PPLNS, PPS) are not yet measured.
+Status: one section per pool. `ppool` (PPLNS) is measured; `photonpool` (solo, PPLNS, PPS) and `pool` (solo) follow in their own sections of this file.
+
+| Pool | Modes | Repository | Measured commit | Status |
+| --- | --- | --- | --- | --- |
+| `ppool` | PPLNS | [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool) | `10ac98f` (runs A, B), `e871c34` (run C) | measured |
+| `photonpool` | solo, PPLNS, PPS | [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) | | in progress |
+| `pool` | solo | [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool) | | not yet |
+
+Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net), branch `DOAPQ`, test `test/functional/pool_pq_mixed_load.py`. The simulated miners: `test/load/stratum-sim.js` in `elektron-net-ppool`.
 
 ## Setup
 
 - Date: December 6, 2026. One container, 4 cores, 16 GB RAM, regtest. Node, pool, simulated miners and the test client share the same cores, as pool and node usually do on one machine.
-- Node: `elektron-net`, branch `DOAPQ`. Pool: `elektron-net-ppool` with the shared block template (`84d9f7c`), `TEMPLATE_SHARE_MS` 0 and 1000.
+- Node: `elektron-net`, branch `DOAPQ`.
 - Mempool: 3,000 normal transactions and 3,000 PQ-sized payments (one input with a 7,893 byte witness, two witness version 2 outputs, 8,708 WU), see `mempool_pq_sized_load.py` for why a standard P2WSH spend stands in for the not yet standard PQ spend.
 - 100 simulated Stratum miners (`elektron-net-ppool/test/load/stratum-sim.js`), user agent NerdMinerV2.
 - Test: `test/functional/pool_pq_mixed_load.py`, started as
@@ -15,7 +23,11 @@ PPOOL_DIR=/path/to/elektron-net-ppool PQ_TXS=3000 MINERS=100 PQ_RESULTS_FILE=res
   python3 test/functional/pool_pq_mixed_load.py --configfile=build/test/config.ini
 ```
 
-## Run A: raw results
+## Pool `ppool` (PPLNS)
+
+Repository: [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool), branch `DOAPQ`, with the shared block template (`TEMPLATE_SHARE_MS` 0 and 1000). Mode: PPLNS (the only one of this pool).
+
+### Run A: raw results
 
 ```
 pool address: rbe1q6du4jmle0x0yhxthklzm848dtxquahk959e7jn
@@ -43,7 +55,7 @@ ledger, transaction and miner wallet agree: 100 miners, 24907999168 lep, all CON
 pool peak memory over the whole run: 387 MB
 ```
 
-## Reading of run A
+### Reading of run A
 
 Template sharing, 100 miners, mempool of 6,000 mixed transactions (a full template is 6.7 MB of JSON):
 
@@ -67,7 +79,7 @@ Found blocks, 100 miners each find one block through the pool:
 
 Consequence for PQ: the payout transaction spends 99 coinbase outputs. With PQ signatures every input carries about 8 KB of witness. 99 PQ inputs are about 800,000 WU, twice the standard limit of 400,000 WU per transaction (see `guideline-pq-benchmarks.md`, payout case). `ppool` sends one `sendmany` for all miners; with PQ inputs this transaction is not standard and is not relayed. The pool wallet needs to consolidate its coinbase outputs or `ppool` has to split a payout into several transactions.
 
-## Run B: stale and duplicate work, same setup
+### Run B: stale and duplicate work, same setup
 
 Run B repeats run A (the results agree) and adds a probe: every miner sends one share per second with a random nonce for its current job. At a high session difficulty a share for a current job is answered "Difficulty too low"; "Job not found" means the pool has already dropped the job, so the share is stale. Each stale share is about one second of stale work of one miner.
 
@@ -113,7 +125,7 @@ pool peak memory over the whole run: 351 MB
 - No duplicates: the pool rotates version bits and the time of every job, no miner got the same header data twice. The probe cannot show duplicates caused by a miner that exhausts its nonce range; that needs hashing miners.
 - Without sharing, a miner works on a dead block for a quarter of the block interval. Every stale share is lost work and, at a fixed share target, lost pay.
 
-## Run C: block detection by polling, shared template, 600 transactions, 8 blocks
+### Run C: block detection by polling, shared template, 600 transactions, 8 blocks
 
 Without ZMQ `ppool` notices a block by polling `getmininginfo` (every 500 ms). The interval is now `BLOCK_POLL_INTERVAL_MS`. (The node build used here has no ZMQ; a pool at a node with `zmqpubrawblock` and `ELEKTRON_ZMQ_HOST` needs no polling.)
 
@@ -172,8 +184,16 @@ getblocktemplate with the mixed mempool: 60 ms, 5.16 MB of JSON, 600 transaction
 
 About half of the remaining delay at 500 ms is the polling. At 100 ms the rest is building and sending the job to 100 miners (template call 70 to 130 ms, job per miner). The stale counts of one run are small samples (65 and 36 shares); read them as an order of magnitude.
 
+## Pool `photonpool` (solo, PPLNS, PPS)
+
+Repository: [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool). In progress: the three modes are measured on their own ports (`[[stratum.ports]]`), see below when finished.
+
+## Pool `pool` (solo)
+
+Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool). Not yet measured.
+
 ## Limits of these results
 
 - Regtest, one machine. No network latency and no real ASIC hardware. The simulated miners send no work; shares carry random nonces. Block propagation between several nodes is not part of this test.
 - The PQ-sized payments carry a standard P2WSH witness of the size of a PQ spend, not a PQ signature. The cost of verifying real signatures is in `guideline-pq-benchmarks.md`.
-- Only `ppool` (PPLNS) is covered. `pool` (solo) and `photonpool` (solo, PPLNS, PPS) are not yet part of this test.
+- Each pool section lists the pools covered so far; the others are marked as not yet measured.
