@@ -28,17 +28,23 @@ Base58 prefixes, magic bytes, ports, genesis blocks and coin types are not chang
 - Test framework: `address.py` and `segwit_addr.py` use `be`, `tbe` and `rbe`; the constants `ADDRESS_BCRT1_*` are named `ADDRESS_RBE1_*`; descriptor checksums that contain an address were recomputed.
 - `contrib/testgen/gen_key_io_test_vectors.py` uses the new HRPs.
 
-## 3. Affected software outside this repository
+## 3. Other repositories
 
-Each of these decodes or builds addresses and MUST use the new HRPs on test networks. Their code was not changed by this entry. The locations are starting points: `elektron-net-mobile` was searched for `bcrt`, the others come from the impact report of EIP-2 and have to be confirmed by a search for `tb`, `tb1` and `bcrt`.
+Done on the branch `DOAPQ` of each repository:
+
+| Repository | Change |
+|---|---|
+| `elektron-net-mempool` | `address-utils.ts`, `regex.utils.ts`, `qrcode.component.ts`: `tbe1` and `rbe1`; `transaction.utils.ts`: one function picks `be`, `tbe` or `rbe` for the addresses derived from scripts (it used `bc` on mainnet before); sample addresses of the API documentation |
+| `elektron-net-photonpool` | `config.rs`, `photon/gateway.rs`: `tbe` and `rbe`; example configuration, unit test and Python tests |
+| `elektron-net-pool`, `elektron-net-ppool` | `elektron-network.ts`: `elektronRegtest` uses `rbe`, new `elektronTestnet` with `tbe`; `NETWORK=testnet` in the address validator, `StratumV1Client` and (ppool) `resolveConfiguredNetwork`; spec for the three networks |
+
+Still open, because these decode or build addresses and MUST use the new HRPs on test networks. The locations are starting points: `elektron-net-mobile` was searched for `bcrt`, the others come from the impact report of EIP-2 and have to be confirmed by a search for `tb`, `tb1` and `bcrt`.
 
 | Repository | Where |
 |---|---|
 | `elektron-net-mobile` | `wallet/Bech32.kt`, `wallet/AddressCheck.kt` (prefix per network), `node/LogSanitizer.kt`, `native-build/contract/contract.json`, `doc-elektron/guideline-mobile-fullnode-wallet-plan.md` |
-| `elektron-net-mempool` | `frontend/src/app/shared/address-utils.ts` (testnet and regtest address patterns) and the backend network constants |
 | `elektron-net-electrum` | chain constants of the test networks (`electrum/constants.py`, `electrum/bitcoin.py`) |
 | `elektron-net-electrs` | `rust-bitcoin` `Network` mapping, only where addresses are shown or parsed (`guideline-electrs-fork-integration.md`) |
-| `elektron-net-pool`, `elektron-net-ppool`, `elektron-net-photonpool` | payout address validation for test networks (`bitcoinjs-lib` network objects, `src/addr.rs`) |
 | EIP-2 documents | PQ addresses on test networks are `tbe1z...` and `rbe1z...` (the length is 75 characters there, 74 on mainnet) |
 
 ## 4. Checklist
@@ -47,5 +53,6 @@ Each of these decodes or builds addresses and MUST use the new HRPs on test netw
 - [x] Unit test data and help texts re-encoded, `key_io_tests` pass
 - [x] Test framework and functional tests
 - [x] Whitepaper and project documents
-- [ ] Mobile wallet, explorer, Electrum fork, pools: HRPs of the test networks
+- [x] Explorer and pools: HRPs of the test networks
+- [ ] Mobile wallet, Electrum fork, electrs: HRPs of the test networks
 - [ ] Testnet4 seeds, faucet and explorer links with the new address format
