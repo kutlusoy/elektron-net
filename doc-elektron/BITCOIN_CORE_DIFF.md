@@ -265,6 +265,8 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 - `MinDifficultyActivationHeight = 1` (mainnet).
 - `m_assumeutxo_data = {}`, `nMinimumChainWork` / `defaultAssumeValid` cleared.
 - DNS: `seed.elektron-net.org`.
+- Bech32 HRPs: `be` (mainnet), `tbe` (Testnet, Testnet4, Signet), `rbe` (Regtest). Bitcoin's `tb` and `bcrt` are no longer used, so test network addresses cannot be mistaken for Bitcoin test addresses. See `CHANGELOG-bech32-hrp.md`.
+- Regtest: `PowLimitFixActivationHeight = -1`; the assumeutxo block hash at height 110 follows from the constant difficulty.
 - `m_headers_sync_params` tuned for shorter chain.
 - `nPruneAfterHeight = 197280` (`MANDATORY_PRUNE_DEPTH`, 137 days at 60s blocks).
 
@@ -536,7 +538,7 @@ Service bit **`NODE_SNAPSHOT` (1<<12)** indicates a peer can serve a verified ch
 | Merkle root | `0a7087d81dfb14868848c7e02da8408fe721540e63f6cab9a67d0dfc37b19b17` |
 | Message start | `e1 ec 7a 6e` |
 | `powLimit` | `007fffff0000...` |
-| Bech32 HRP | `be` |
+| Bech32 HRP | `be` (test networks: `tbe`, regtest: `rbe`) |
 | First snapshot checkpoint | Block **197,280** |
 
 ---
