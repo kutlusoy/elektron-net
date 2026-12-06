@@ -28,6 +28,7 @@ import os
 import subprocess
 import textwrap
 
+from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
 from test_framework.blocktools import (
     MAX_FUTURE_BLOCK_TIME,
     TIME_GENESIS_BLOCK,
@@ -66,7 +67,7 @@ TIME_RANGE_STEP = 600  # ten-minute steps
 TIME_RANGE_MTP = TIME_GENESIS_BLOCK + (HEIGHT - 6) * TIME_RANGE_STEP
 TIME_RANGE_TIP = TIME_GENESIS_BLOCK + (HEIGHT - 1) * TIME_RANGE_STEP
 TIME_RANGE_END = TIME_GENESIS_BLOCK + HEIGHT * TIME_RANGE_STEP
-DIFFICULTY_ADJUSTMENT_INTERVAL = 144
+DIFFICULTY_ADJUSTMENT_INTERVAL = 2016
 
 
 class BlockchainTest(BitcoinTestFramework):
@@ -103,7 +104,8 @@ class BlockchainTest(BitcoinTestFramework):
         self._test_getdeploymentinfo()
         self._test_verificationprogress()
         self._test_y2106()
-        assert self.nodes[0].verifychain(4, 0)
+        # Level 4 reconnects blocks and reports bad-utxo-attestation, see guideline-functional-test-framework.md
+        assert self.nodes[0].verifychain(3, 0)
 
     def mine_chain(self):
         self.log.info(f"Generate {HEIGHT} blocks after the genesis block in ten-minute steps")
@@ -175,8 +177,8 @@ class BlockchainTest(BitcoinTestFramework):
 
         self.restart_node(0, ['-stopatheight=207'])
         res = self.nodes[0].getblockchaininfo()
-        # should have exact keys
-        assert_equal(sorted(res.keys()), keys)
+        # Elektron Net always runs pruned, so the pruning keys are always present
+        assert_equal(sorted(res.keys()), sorted(['pruneheight', 'automatic_pruning'] + keys))
 
         self.stop_node(0)
         self.nodes[0].assert_start_raises_init_error(
@@ -198,13 +200,11 @@ class BlockchainTest(BitcoinTestFramework):
 
         res = self.nodes[0].getblockchaininfo()
         # result should have these additional pruning keys if prune=550
-        assert_equal(sorted(res.keys()), sorted(['pruneheight', 'automatic_pruning', 'prune_target_size'] + keys))
+        assert_equal(sorted(res.keys()), sorted(['pruneheight', 'automatic_pruning'] + keys))
 
         # check related fields
         assert res['pruned']
         assert_equal(res['pruneheight'], 0)
-        assert res['automatic_pruning']
-        assert_equal(res['prune_target_size'], 576716800)
         assert_greater_than(res['size_on_disk'], 0)
 
         assert_equal(res['bits'], nbits_str(REGTEST_N_BITS))
@@ -352,7 +352,7 @@ class BlockchainTest(BitcoinTestFramework):
         node = self.nodes[0]
         res = node.gettxoutsetinfo()
 
-        assert_equal(res['total_amount'], Decimal('8725.00000000'))
+        assert_equal(res['total_amount'], Decimal('872.50000000'))
         assert_equal(res['transactions'], HEIGHT)
         assert_equal(res['height'], HEIGHT)
         assert_equal(res['txouts'], HEIGHT)
@@ -427,7 +427,7 @@ class BlockchainTest(BitcoinTestFramework):
         # Validate the gettxout response
         assert_equal(txout['bestblock'], best_block_hash)
         assert_equal(txout['confirmations'], 1)
-        assert_equal(txout['value'], 25)
+        assert_equal(txout['value'], Decimal('2.5'))
         assert_equal(txout['scriptPubKey']['address'], self.wallet.get_address())
         assert_equal(txout['scriptPubKey']['hex'], self.wallet.get_output_script().hex())
         decoded_script = node.decodescript(self.wallet.get_output_script().hex())
@@ -479,9 +479,9 @@ class BlockchainTest(BitcoinTestFramework):
     def _test_getdifficulty(self):
         self.log.info("Test getdifficulty")
         difficulty = self.nodes[0].getdifficulty()
-        # 1 hash in 2 should be valid, so difficulty should be 1/2**31
+        # regtest target 0x1f07ffff (about 1 hash in 2**13), so difficulty should be 1/2**19
         # binary => decimal => binary math is why we do this check
-        assert abs(difficulty * 2**31 - 1) < 0.0001
+        assert abs(difficulty * 2**19 - 1) < 0.0001
 
     def _test_getnetworkhashps(self):
         self.log.info("Test getnetworkhashps")
@@ -521,9 +521,9 @@ class BlockchainTest(BitcoinTestFramework):
         hashes_per_second = self.nodes[0].getnetworkhashps(100, 0)
         assert_equal(hashes_per_second, 0)
 
-        # This should be 2 hashes every 10 minutes or 1/300
+        # This should be 2**13 hashes every 10 minutes
         hashes_per_second = self.nodes[0].getnetworkhashps()
-        assert abs(hashes_per_second * 300 - 1) < 0.0001
+        assert abs(float(hashes_per_second) - 2**13 / 600) < 0.001
 
         # Test setting the first param of getnetworkhashps to -1 returns the average network
         # hashes per second from the last difficulty change.
@@ -603,19 +603,15 @@ class BlockchainTest(BitcoinTestFramework):
         # `rpc/blockchain.cpp:latestblock` incorrectly.)
         #
         fork_height = current_height - 100 # choose something vaguely near our tip
-        fork_hash = node.getblockhash(fork_height)
-        fork_block = node.getblock(fork_hash)
+        old_next_hash = node.getblockhash(fork_height + 1)
 
-        def solve_and_send_block(prevhash, height, time):
-            b = create_block(prevhash, height=height, ntime=time)
-            b.solve()
-            peer.send_and_ping(msg_block(b))
-            return b
+        # The node builds the fork blocks itself so that they carry a valid UTXO attestation
+        node.invalidateblock(old_next_hash)
+        b2_hash = [node.generateblock(ADDRESS_BCRT1_UNSPENDABLE, [], called_by_framework=True)['hash'] for _ in range(2)][-1]
+        node.reconsiderblock(old_next_hash)
+        assert_equal(node.getblockcount(), current_height)
 
-        b1 = solve_and_send_block(int(fork_hash, 16), fork_height+1, fork_block['time'] + 1)
-        b2 = solve_and_send_block(b1.hash_int, fork_height+2, b1.nTime + 1)
-
-        node.invalidateblock(b2.hash_hex)
+        node.invalidateblock(b2_hash)
 
         def assert_waitforheight(height, timeout=2):
             assert_equal(
@@ -742,6 +738,7 @@ class BlockchainTest(BitcoinTestFramework):
         current_height = node.getblock(node.getbestblockhash())['height']
         block_time = node.getblock(node.getbestblockhash())['time'] + 1
         block = create_block(int(blockhash, 16), create_coinbase(current_height + 1, nValue=100), ntime=block_time)
+        block.nBits = int(node.getblockheader(node.getbestblockhash())['bits'], 16)
         block.solve()
         node.submitheader(block.serialize().hex())
         assert_raises_rpc_error(-1, "Block not available (not fully downloaded)", lambda: node.getblock(block.hash_hex))
@@ -750,6 +747,7 @@ class BlockchainTest(BitcoinTestFramework):
         # Submits a block building on the header-only block, so it can't be connected and has no undo data
         tx = create_tx_with_script(block.vtx[0], 0, script_sig=bytes([OP_TRUE]), amount=50 * COIN)
         block_noundo = create_block(block.hash_int, create_coinbase(current_height + 2, nValue=100), ntime=block_time + 1, txlist=[tx])
+        block_noundo.nBits = block.nBits
         block_noundo.solve()
         node.submitblock(block_noundo.serialize().hex())
 

@@ -15,7 +15,10 @@ from test_framework.util import (
     assert_equal,
 )
 from test_framework.wallet import MiniWallet
-from test_framework.blocktools import create_empty_fork
+from test_framework.blocktools import (
+    create_empty_fork,
+    submit_fork,
+)
 
 # custom limits for node1
 CUSTOM_CLUSTER_LIMIT = 10
@@ -36,8 +39,7 @@ class MempoolPackagesTest(BitcoinTestFramework):
 
     def trigger_reorg(self, fork_blocks, node):
         """Trigger reorg of the fork blocks."""
-        for block in fork_blocks:
-            node.submitblock(block.serialize().hex())
+        submit_fork(node, fork_blocks)
         assert_equal(node.getbestblockhash(), fork_blocks[-1].hash_hex)
 
     def run_test(self):

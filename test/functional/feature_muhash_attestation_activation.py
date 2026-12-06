@@ -47,7 +47,9 @@ class MuhashAttestationActivationTest(BitcoinTestFramework):
         OP_RETURN output: OP_RETURN <height> <32-byte hash>."""
         block = from_hex(CBlock(), node.getblock(block_hash, False))
         coinbase = block.vtx[0]
-        attestations = [out for out in coinbase.vout if out.scriptPubKey and out.scriptPubKey[0] == OP_RETURN]
+        # The witness commitment (OP_RETURN 0x24 0xaa21a9ed ...) is not the attestation
+        attestations = [out for out in coinbase.vout
+                        if out.scriptPubKey and out.scriptPubKey[0] == OP_RETURN and out.scriptPubKey[2:6] != bytes.fromhex('aa21a9ed')]
         assert_equal(len(attestations), 1)
         # scriptPubKey: OP_RETURN <height push> <0x20 (32)> <32 bytes>
         script = attestations[0].scriptPubKey

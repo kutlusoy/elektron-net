@@ -7,7 +7,10 @@
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 from test_framework.wallet import MiniWallet
-from test_framework.blocktools import create_empty_fork
+from test_framework.blocktools import (
+    create_empty_fork,
+    submit_fork,
+)
 
 class MempoolCoinbaseTest(BitcoinTestFramework):
     def set_test_params(self):
@@ -15,8 +18,7 @@ class MempoolCoinbaseTest(BitcoinTestFramework):
 
     def trigger_reorg(self, fork_blocks):
         """Trigger reorg of the fork blocks."""
-        for block in fork_blocks:
-            self.nodes[0].submitblock(block.serialize().hex())
+        submit_fork(self.nodes[0], fork_blocks)
         assert_equal(self.nodes[0].getbestblockhash(), fork_blocks[-1].hash_hex)
 
     def run_test(self):

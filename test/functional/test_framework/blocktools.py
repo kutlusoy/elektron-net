@@ -9,6 +9,7 @@ import time
 import unittest
 
 from .address import (
+    ADDRESS_BCRT1_UNSPENDABLE,
     address_to_scriptpubkey,
     key_to_p2sh_p2wpkh,
     key_to_p2wpkh,
@@ -26,6 +27,7 @@ from .messages import (
     SEQUENCE_FINAL,
     hash256,
     ser_uint256,
+    from_hex,
     tx_from_hex,
     uint256_from_compact,
     WITNESS_SCALE_FACTOR,
@@ -130,23 +132,21 @@ def create_block(hashprev=None, coinbase=None, *, ntime=None, height=None, versi
 
 def create_empty_fork(node, fork_length=FORK_LENGTH):
     '''
-        Creates a fork using node's chaintip as the starting point.
-        Returns a list of blocks to submit in order.
+        Creates a fork of empty blocks on top of the node's chain tip.
+        The node builds the blocks, so each one carries a valid UTXO attestation,
+        and then invalidates them again. Use submit_fork() to trigger the reorg.
+        Returns the blocks as CBlock objects.
     '''
-    tip = int(node.getbestblockhash(), 16)
-    height = node.getblockcount()
-    block_time = node.getblock(node.getbestblockhash())['time'] + 1
+    tip = node.getbestblockhash()
+    hashes = [node.generateblock(ADDRESS_BCRT1_UNSPENDABLE, [], called_by_framework=True)['hash'] for _ in range(fork_length)]
+    node.invalidateblock(hashes[0])
+    assert_equal(node.getbestblockhash(), tip)
+    return [from_hex(CBlock(), node.getblock(h, 0)) for h in hashes]
 
-    blocks = []
-    for _ in range(fork_length):
-        block = create_block(tip, height=height + 1, ntime=block_time)
-        block.solve()
-        blocks.append(block)
-        tip = block.hash_int
-        block_time += 1
-        height += 1
 
-    return blocks
+def submit_fork(node, fork_blocks):
+    """Make the node consider a fork made by create_empty_fork()."""
+    node.reconsiderblock(fork_blocks[0].hash_hex)
 
 def get_witness_script(witness_root, witness_nonce):
     witness_commitment = hash256(ser_uint256(witness_root) + ser_uint256(witness_nonce))
