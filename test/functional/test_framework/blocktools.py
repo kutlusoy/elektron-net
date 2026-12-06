@@ -71,8 +71,10 @@ MIN_BLOCKS_TO_KEEP = 288
 
 REGTEST_RETARGET_PERIOD = 150
 
-REGTEST_N_BITS = 0x207fffff  # difficulty retargeting is disabled in REGTEST chainparams"
-REGTEST_TARGET = 0x7fffff0000000000000000000000000000000000000000000000000000000000
+# Elektron Net regtest: blocks from height 1 use powLimitPostFix (PowLimitFixActivationHeight = 1),
+# retargeting is disabled. The genesis block keeps 0x207fffff.
+REGTEST_N_BITS = 0x1f07ffff
+REGTEST_TARGET = 0x0007ffff00000000000000000000000000000000000000000000000000000000
 assert_equal(uint256_from_compact(REGTEST_N_BITS), REGTEST_TARGET)
 
 DIFF_1_N_BITS = 0x1d00ffff
@@ -109,6 +111,14 @@ def create_block(hashprev=None, coinbase=None, *, ntime=None, height=None, versi
         block.nBits = REGTEST_N_BITS
     if coinbase is None:
         coinbase = create_coinbase(height=height or tmpl["height"])
+        # The attestation and witness commitment outputs come from the template and
+        # are only valid for the transactions the template was built for.
+        if tmpl.get('coinbase_required_outputs') is not None:
+            coinbase.vout[0].nValue = tmpl['coinbasevalue']
+            for out in tmpl['coinbase_required_outputs']:
+                coinbase.vout.append(CTxOut(out['value'], bytes.fromhex(out['scriptPubKey'])))
+            coinbase.wit.vtxinwit = [CTxInWitness()]
+            coinbase.wit.vtxinwit[0].scriptWitness.stack = [ser_uint256(0)]
     block.vtx.append(coinbase)
     if txlist:
         for tx in txlist:
@@ -169,7 +179,7 @@ def script_BIP34_coinbase_height(height):
     return CScript([CScriptNum(height)])
 
 
-def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_script=None, fees=0, nValue=50, halving_period=REGTEST_RETARGET_PERIOD):
+def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_script=None, fees=0, nValue=5, halving_period=REGTEST_RETARGET_PERIOD):
     """Create a coinbase transaction.
 
     If pubkey is passed in, the coinbase output will be a P2PK output;
@@ -182,7 +192,7 @@ def create_coinbase(height, pubkey=None, *, script_pubkey=None, extra_output_scr
     coinbase.vin.append(CTxIn(NULL_OUTPOINT, script_BIP34_coinbase_height(height), MAX_SEQUENCE_NONFINAL))
     coinbaseoutput = CTxOut()
     coinbaseoutput.nValue = nValue * COIN
-    if nValue == 50:
+    if nValue == 5:
         halvings = int(height / halving_period)
         coinbaseoutput.nValue >>= halvings
         coinbaseoutput.nValue += fees
