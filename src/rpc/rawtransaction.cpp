@@ -463,6 +463,7 @@ static RPCMethod decodescript()
                 {RPCResult::Type::STR, "desc", "Inferred descriptor for the script"},
                 {RPCResult::Type::STR, "type", "The output type (e.g. " + GetAllOutputTypes() + ")"},
                 {RPCResult::Type::STR, "address", /*optional=*/true, "The Elektron Net address (only if a well-defined address exists)"},
+                {RPCResult::Type::BOOL, "ispq", /*optional=*/true, "True only if the script is a post-quantum output (witness version 2, 40-byte program, EIP-2)"},
                 {RPCResult::Type::STR, "p2sh", /*optional=*/true,
                  "address of P2SH script wrapping this redeem script (not returned for types that should not be wrapped)"},
                 {RPCResult::Type::OBJ, "segwit", /*optional=*/true,
@@ -492,6 +493,7 @@ static RPCMethod decodescript()
         // Empty scripts are valid
     }
     ScriptToUniv(script, /*out=*/r, /*include_hex=*/false, /*include_address=*/true);
+    if (CTxDestination dest; ExtractDestination(script, dest) && IsPQDestination(dest)) r.pushKV("ispq", true);
 
     std::vector<std::vector<unsigned char>> solutions_data;
     const TxoutType which_type{Solver(script, solutions_data)};

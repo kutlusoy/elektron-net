@@ -279,6 +279,7 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 #### `src/consensus/params.h` ●
 
 - Uses existing `MinDifficultyActivationHeight` field (set in chainparams).
+- `PQActivationHeight` (-1 = never) and `PQActivationConfirmations` (6), `PQPaymentsAllowed(tip_height)`: EIP-2 pre-activation payment guard. See `guideline-pq-address-guard.md`.
 
 ---
 
@@ -354,6 +355,18 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 
 - `CURRENCY_UNIT = "ELEK"`; fee format `ELEK_KVB`.
 
+#### `src/addresstype.h` / `addresstype.cpp` ●
+
+- `IsPQDestination()`, `PQ_WITNESS_VERSION`, `PQ_WITNESS_PROGRAM_SIZE`: recognize an EIP-2 PQ address.
+
+#### `src/rpc/util.cpp`, `output_script.cpp`, `rawtransaction.cpp` ●
+
+- `validateaddress`, `getaddressinfo` and `decodescript` return `ispq: true` for PQ addresses (field absent otherwise).
+
+#### `src/chainparams.cpp`, `chainparamsbase.cpp`, `kernel/chainparams.cpp` ●
+
+- Regtest-only `-testpqactivationheight=<n>` sets `PQActivationHeight`.
+
 ---
 
 ### 5.4 GUI (Qt)
@@ -422,10 +435,15 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 - **`AttachChain()`**: on `havePruned()` + missing blocks, runs UTXO scan instead of `-reindex` error.
 - Warning string: balances recovered; pruned transaction history unavailable.
 
+#### `src/wallet/spend.cpp` ●
+
+- `CreateTransactionInternal()` rejects PQ destinations (witness version 2, 40-byte program) as recipient or change destination until `PQPaymentsAllowed()` holds for the wallet's last block height. See `guideline-pq-address-guard.md`.
+
 #### `src/wallet/rpc/` ●○
 
 - `transactions.cpp`, `backup.cpp`: updated prune/rescan error messages (UTXO scan guidance).
 - Other RPC files: ELEK / Elektron address strings in help text.
+- `addresses.cpp` (`getaddressinfo`): optional `ispq` field.
 
 #### `src/qt/bitcoinstrings.cpp` ○
 
