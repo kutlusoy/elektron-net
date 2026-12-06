@@ -37,7 +37,6 @@ Done on the branch `DOAPQ` of each repository:
 | `elektron-net-mempool` | `address-utils.ts`, `regex.utils.ts`, `qrcode.component.ts`: `tbe1` and `rbe1`; `transaction.utils.ts`: one function picks `be`, `tbe` or `rbe` for the addresses derived from scripts (it used `bc` on mainnet before); sample addresses of the API documentation |
 | `elektron-net-photonpool` | `config.rs`, `photon/gateway.rs`: `tbe` and `rbe`; example configuration, unit test and Python tests |
 | `elektron-net-pool`, `elektron-net-ppool` | `elektron-network.ts`: `elektronRegtest` uses `rbe`, new `elektronTestnet` with `tbe`; `NETWORK=testnet` in the address validator, `StratumV1Client` and (ppool) `resolveConfiguredNetwork`; spec for the three networks |
-
 | `elektron-net-mobile` | testnet flavor `BECH32_HRP` is `tbe`, `AddressCheck` default, `LogSanitizer`, contract file (`regtest_hrp` is `rbe`), unit and integration tests, plans |
 | `elektron-net-electrs` | documentation only: electrs works on script hashes and never parses an address |
 | `elektron-net-electrum` | documentation only: the test network classes still carry Bitcoin testnet parameters, so their HRPs change together with the rest of the fork (`tbe`, `rbe`, BOLT11 `lntbe`, `lnrbe`) |
