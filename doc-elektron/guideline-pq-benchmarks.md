@@ -143,18 +143,19 @@ Measured with `mempool_pq_sized_load.py` (1,200 payments in the mempool, 458 fit
 
 What a miner receives does not grow with the load. The load sits between the pool and its node.
 
-- `elektron-net-ppool` asks the node for one template per payout address, because the UTXO
-  attestation is bound to the coinbase output. With 100 different miner addresses one
-  block change means 100 calls: about 6 s of node time, 770 MB of JSON, and 100 parses of
-  7.7 MB in a single Node.js event loop. The RPC timeout in its environment files is 10 s.
-  It needs `getattestationbatch` (or a cap on the number of addresses per tip) before PQ
-  blocks are common.
+- `elektron-net-ppool` paid all miners to one pool wallet and has no extranonce, so every
+  miner gets the same template. It still asked the node once per connected miner and block
+  (and every 30 s per miner). With 100 miners one block meant 100 identical calls: about
+  8 s of node time, 770 MB of JSON and 100 parses of 7.7 MB in one Node.js event loop.
+  Fixed: the miners now share one call per coinbase address (`TEMPLATE_SHARE_MS`, see
+  `elektron-net-ppool` `doc-elektron/guideline-shared-block-template.md`). The batch call is
+  not needed there; it is for pools with a different coinbase per miner.
 - `elektron-net-photonpool` uses `getattestationbatch` and shares the payment set between
   candidates: one 7.7 MB call per tip, whatever the number of addresses. Its spot checks send a
   whole block to the node (`getblocktemplate` proposal); the limit `max_check_bytes` is 8 MiB
   and a full block is 7.6 MB as hex, so a full PQ block leaves almost no headroom.
-- A pool with a slow link to its node or with little memory feels the template size first.
-  Place the node and the pool on the same host or the same LAN.
+- A pool with a slow link to its node or with little memory feels the template size first. Pool and node are usually on the same machine, where the cost is CPU
+  and memory (serializing and parsing 7.7 MB per call), not bandwidth.
 
 Public pools and solo miners without their own node: a miner at a public pool is not
 affected by the template size. The pool's connection decides. A full block is 3.8 MB; over a
