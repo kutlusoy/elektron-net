@@ -575,7 +575,7 @@ public:
         // sanity_check_chainparams() (pow_tests.cpp) already skips the overflow check
         // entirely whenever fPowNoRetargeting is set.
         consensus.powLimitPostFix = uint256{"0007ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
-        consensus.PowLimitFixActivationHeight = 1;
+        consensus.PowLimitFixActivationHeight = -1; // regtest keeps the original powLimit, so the bits stay constant
         consensus.nPowTargetTimespan = 2016 * 60; // 1.4 days
         consensus.nPowTargetSpacing = 60;
         consensus.fPowAllowMinDifficultyBlocks = true;

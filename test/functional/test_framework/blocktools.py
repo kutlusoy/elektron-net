@@ -76,10 +76,8 @@ MIN_BLOCKS_TO_KEEP = 288
 
 REGTEST_RETARGET_PERIOD = 150
 
-# Elektron Net regtest: blocks from height 1 use powLimitPostFix (PowLimitFixActivationHeight = 1),
-# retargeting is disabled. The genesis block keeps 0x207fffff.
-REGTEST_N_BITS = 0x1f07ffff
-REGTEST_TARGET = 0x0007ffff00000000000000000000000000000000000000000000000000000000
+REGTEST_N_BITS = 0x207fffff  # difficulty retargeting is disabled in REGTEST chainparams"
+REGTEST_TARGET = 0x7fffff0000000000000000000000000000000000000000000000000000000000
 assert_equal(uint256_from_compact(REGTEST_N_BITS), REGTEST_TARGET)
 
 DIFF_1_N_BITS = 0x1d00ffff
