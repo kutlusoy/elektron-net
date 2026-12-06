@@ -42,8 +42,6 @@ Done on the branch `DOAPQ` of each repository:
 | `elektron-net-electrum` | documentation only: the test network classes still carry Bitcoin testnet parameters, so their HRPs change together with the rest of the fork (`tbe`, `rbe`, BOLT11 `lntbe`, `lnrbe`) |
 | EIP-2 documents | PQ addresses on test networks are `tbe1z...` and `rbe1z...` (75 characters there, 74 on mainnet) |
 
-The mobile testnet flavor still starts the node with `-testnet` (Testnet), not Testnet4.
-
 ## 4. Checklist
 
 - [x] HRPs in `chainparams.cpp`
@@ -53,5 +51,5 @@ The mobile testnet flavor still starts the node with `-testnet` (Testnet), not T
 - [x] Explorer and pools: HRPs of the test networks
 - [x] Mobile wallet, electrs, EIP-2 documents
 - [ ] Electrum fork: fork the test network classes with the HRPs `tbe` and `rbe`
-- [ ] Mobile testnet flavor: switch to Testnet4 (`-testnet4`)
+- [x] Mobile testnet flavor: runs on Testnet4 (`-testnet4`, P2P 48333, RPC 48332, datadir `node-testnet4`)
 - [ ] Testnet4 seeds, faucet and explorer links with the new address format
