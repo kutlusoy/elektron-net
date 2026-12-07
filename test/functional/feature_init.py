@@ -18,11 +18,10 @@ from test_framework.test_node import (
 )
 from test_framework.util import assert_equal
 
+# -txindex and -txospenderindex are not used: they need all blocks, and this chain prunes (mandatory pruning).
 ALL_INDEX_ARGS = [
-    '-txindex=1',
     '-blockfilterindex=1',
     '-coinstatsindex=1',
-    '-txospenderindex=1',
 ]
 
 class InitTest(BitcoinTestFramework):
@@ -77,10 +76,8 @@ class InitTest(BitcoinTestFramework):
             b'net thread start',
             b'addcon thread start',
             b'initload thread start',
-            b'txindex thread start',
             b'block filter index thread start',
             b'coinstatsindex thread start',
-            b'txospenderindex thread start',
             b'msghand thread start',
             b'net thread start',
             b'addcon thread start',
@@ -135,16 +132,6 @@ class InitTest(BitcoinTestFramework):
                 'error_message': 'Error loading block database.',
                 'startup_args': ['-checkblocks=200', '-checklevel=4'],
             },
-            {
-                'filepath_glob': 'indexes/txindex/MANIFEST*',
-                'error_message': 'LevelDB error: Corruption: CURRENT points to a non-existent file',
-                'startup_args': ['-txindex=1'],
-            },
-            {
-                'filepath_glob': 'indexes/txospenderindex/db/MANIFEST*',
-                'error_message': 'LevelDB error: Corruption: CURRENT points to a non-existent file',
-                'startup_args': ['-txospenderindex=1'],
-            },
             # Removing these files does not result in a startup error:
             # 'indexes/blockfilter/basic/*.dat', 'indexes/blockfilter/basic/db/*.*', 'indexes/coinstatsindex/db/*.*',
             # 'indexes/txindex/*.log', 'indexes/txindex/CURRENT', 'indexes/txindex/LOCK'
@@ -175,21 +162,6 @@ class InitTest(BitcoinTestFramework):
                 'filepath_glob': 'indexes/coinstatsindex/db/*.*',
                 'error_message': 'LevelDB error: Corruption',
                 'startup_args': ['-coinstatsindex=1'],
-            },
-            {
-                'filepath_glob': 'indexes/txindex/*.log',
-                'error_message': 'LevelDB error: Corruption',
-                'startup_args': ['-txindex=1'],
-            },
-            {
-                'filepath_glob': 'indexes/txindex/CURRENT',
-                'error_message': 'LevelDB error: Corruption',
-                'startup_args': ['-txindex=1'],
-            },
-            {
-                'filepath_glob': 'indexes/txospenderindex/db/*',
-                'error_message': 'LevelDB error: Corruption',
-                'startup_args': ['-txospenderindex=1'],
             },
             # Perturbing these files does not result in a startup error:
             # 'indexes/blockfilter/basic/*.dat', 'indexes/txindex/MANIFEST*', 'indexes/txindex/LOCK'
