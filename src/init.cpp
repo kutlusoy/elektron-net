@@ -1479,6 +1479,12 @@ static void MaybeActivateAutomaticSnapshot(NodeContext& node)
     if (!node.chainman) return;
     ChainstateManager& chainman = *node.chainman;
 
+    // Never swap chainstates while the block files are being (re)indexed: the import
+    // thread owns the block file cursors and the chainstate flush path, and discarding
+    // the old chainstate underneath it aborts (FlushStateToDisk / WriteBlockUndo).
+    // The periodic task retries once the import is done.
+    if (chainman.m_blockman.m_importing || !chainman.m_blockman.m_blockfiles_indexed) return;
+
     // Only activate automatic snapshots while in IBD. Active nodes that have
     // written their own checkpoint snapshots must not accidentally re-load them.
     //
