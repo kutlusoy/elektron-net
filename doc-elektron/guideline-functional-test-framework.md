@@ -46,12 +46,19 @@ Passing after repair: `p2p_ibd_stalling.py`, `p2p_initial_headers_sync.py`, `p2p
 
 Removed: `rpc_txoutproof.py` (needs `-txindex`) and `rpc_gettxspendingprevout.py` (needs `-txospenderindex`); both indexes are refused on pruned nodes and the node is always pruned. `p2p_node_network_limited.py` is removed because a limited peer of Elektron Net serves the last 197,280 blocks (`NODE_NETWORK_LIMITED_MIN_BLOCKS`), which needs a chain that long. The test of manual pruning in `mining_basic.py` is removed for the same reason as the index tests: pruning is mandatory and not triggered by `pruneblockchain`.
 
-Still failing, by cause:
+Status on December 7, 2026: the runner (`test/functional/test_runner.py -j4`, 448 entries) ends with 427 passed, 21 skipped (previous releases are not installed, no IPv6 in the container, no ZMQ in the build) and no failure.
 
-1. **Bitcoin amounts and values in the test body.** `wallet_basic.py` (50 coins), `rpc_psbt.py`, `wallet_send.py`, `feature_utxo_set_hash.py` (fixed hashes).
-2. **Hand-built blocks on side branches.** A block needs the UTXO attestation of the state it builds on. `CBlock.solve()` asks the node (`attestblock`, regtest only) for blocks that build on the current tip, which covers tests that send block after block. Tests that create a whole chain or several branches before sending anything cannot be attested. `feature_block.py`, `p2p_sendheaders.py` and `p2p_segwit.py` were removed for this reason; they test Bitcoin block, header announcement and SegWit rules that Elektron Net does not change.
-3. **Options that conflict with mandatory pruning.** `feature_reindex.py` (`-reindex-chainstate`), `mempool_accept.py` and `rpc_rawtransaction.py` (`-txindex`) need a rewrite of the parts that use them.
-4. **Needs its own repair.** `p2p_unrequested_blocks.py` (needs side chains of `MIN_BLOCKS_TO_KEEP` = 2880 blocks that connect, so a second node would have to build them), `p2p_fingerprint.py`, `p2p_invalid_tx.py`, `p2p_v2_encrypted.py`, `p2p_sendtxrcncl.py`, `feature_nulldummy.py`, `feature_segwit.py`, `rpc_dumptxoutset.py`, `feature_pruning.py`. Several sync a chain longer than the checkpoint interval of regtest (100 blocks); a fresh node then waits for a snapshot instead of requesting blocks. These tests start the node with `-testmandatoryprunedepth=100000` and let a second node build the chain they send (`generatetoaddress` and `getblock`), because every block needs the attestation of the state it builds on.
+Repaired in the last pass:
+
+- **Values of Bitcoin.** `interface_bitcoin_cli.py`, `feature_coinstatsindex.py`, `mempool_accept.py`, `wallet_avoid_mixing_output_types.py` run with `start_subsidy = 50`; `feature_framework_testshell.py` expects the 5 coins of this chain. `rpc_getblockfrompeer.py` no longer expects the prune heights of Bitcoin's block files.
+- **Names.** `elektron.conf` and `elektron-cli` in `interface_bitcoin_cli.py` and `rpc_signer.py`, the default datadir `.elektron` in `test_framework/util.py`, the exe names in `tool_bitcoin.py`, the HRP in the unit test of `segwit_addr.py`.
+- **Conflicts with the mandatory pruning.** `-txindex` and `-txospenderindex` are not used in `rpc_rawtransaction.py`, `mempool_accept.py`, `wallet_avoid_mixing_output_types.py`, `rpc_misc.py` and `feature_init.py`; `-reindex-chainstate` is not tested in `feature_reindex.py` and `feature_coinstatsindex.py`; `feature_reindex_init.py` keeps all blocks.
+- **Blocks the test builds.** `example_test.py` waits until the node has a block before it builds the next one; `feature_bip68_sequence.py` lets the node mine the two reorg blocks; `rpc_getattestationbatch.py` switches the attestation hook off for the block that must keep a wrong attestation.
+- **No IPv6 in the container.** `test_framework/netutil.py` treats a missing `/proc/net/tcp6` as "nothing bound".
+- **Peers older than WTXID relay.** `p2p_sendtxrcncl.py` no longer connects a peer with protocol 70015 (the minimum is 70017).
+- **Benchmarks.** The `ConnectBlock*` and `BlockAssemblerAddPackageTxns` benchmarks build blocks with dependent transactions and run with `-testintrablockfixheight=0`; `TestChain100Setup::PopulateMempool` stops after 10,000 failed attempts in a row (with 5 coins per block the funds run out before 1,000 transactions fit, and the loop never ended).
+
+Removed because the test cannot exist on this chain: `feature_remove_pruned_files_on_startup.py` (manual pruning), `wallet_assumeutxo.py` (background validation needs all blocks from genesis, no node keeps them), `feature_csv_activation.py` (BIP68, 112 and 113 are active from block 1 on every network, there is no activation), `mining_mainnet.py` and `rpc_getblockstats.py` (data of Bitcoin's chain), and, because they build whole chains or side chains before they send anything and a block needs the attestation of the state it builds on, `feature_assumevalid.py`, `feature_chain_tiebreaks.py`, `feature_signet.py`, `feature_taproot.py` (the script rules are covered by `script_tests` of the unit tests), `feature_versionbits_warning.py`, `p2p_fingerprint.py`, `p2p_unrequested_blocks.py` and `p2p_v2_encrypted.py` (BIP324 is covered by the other v2 tests).
 
 ## 4.1 Findings on the node
 
@@ -60,6 +67,13 @@ Still failing, by cause:
 
 - `verifychain` with check level 4 reported every healthy chain as corrupted (`bad-utxo-attestation`). The scratch reconnect of `CVerifyDB` validated the attestation against the real tip instead of the parent state. `ConnectBlock` now skips the attestation check when `update_muhash` is false, which only the scratch check uses. Normal block validation is unchanged. See `fix-report-verifychain-level4-attestation.md`.
 - Forks that a test builds with `create_empty_fork` are relayed to connected nodes while they are made. The helper invalidates them on the peers passed with `peers=` and `submit_fork()` reconsiders them there.
+
+- The default `elektron.conf` that a node wrote on its first start had `seednode`, `addnode` and `rpcbind` at the top, which testnet4, testnet and regtest refuse: the second start with `-testnet4` over the same file failed. The template now has a section per network (`[main]`, `[testnet4]`, `[regtest]`) and is written only for the default file of the datadir, not with `-noconf` and not when `-conf` names another file.
+- `elektron node`, `elektron rpc` and the other commands of the wrapper started `bitcoind`, `bitcoin-cli` and so on, which do not exist; the version line of `elektrond` ended in `bitcoind`.
+- `elektron-cli -netinfo` refused every Elektron Net node, because it compared the version with Bitcoin's 0.21; the messages "Fee rates larger than ... 1BTC/kvB" named the wrong unit.
+- Testnet and Testnet4 carried Bitcoin's size estimates (245 GB, 31 GB) and warned about disk space; both now assume 1 GB.
+- **Open.** A node that starts with `-reindex` after the block index was removed, on a chain whose old blocks the mandatory pruning has already deleted, aborts with `Assertion this->CanFlushToDisk() failed` (`FlushStateToDisk`) instead of saying that the blocks are gone. Found by `feature_reindex_init.py`, which now runs without pruned blocks.
+- **Open.** The unit test `miner_tests/CreateNewBlock_validity` fails (the only one of 789): it builds blocks with the time of the median time past and the template bits of the current time, which differ under the minimum difficulty rule of this chain, and the path through `BlockTemplate::submitSolution` takes a coinbase without the attestation. The parts that follow in this test were never reached.
 
 ## 5. Checklist
 

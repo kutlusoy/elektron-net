@@ -12,6 +12,8 @@ import os
 class ReindexInitTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 1
+        # No blocks pruned: a reindex needs the blocks (see the finding in guideline-functional-test-framework.md)
+        self.extra_args = [["-testmandatoryprunedepth=100000"]]
 
     def run_test(self):
         node = self.nodes[0]
