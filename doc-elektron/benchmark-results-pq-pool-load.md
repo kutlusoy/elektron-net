@@ -6,7 +6,7 @@ Status: one section per pool. All three pools are measured: `ppool` (PPLNS), `ph
 | --- | --- | --- | --- | --- |
 | `ppool` | PPLNS | [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool) | `10ac98f` (runs A, B), `e871c34` (run C) | measured |
 | `photonpool` | solo, PPLNS, PPS | [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) | `27b8aea` (and the commit before it) | measured |
-| `pool` | solo | [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool) | `c2645ef` and the follow-up commit | measured |
+| `pool` | solo | [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool) | `acbf6ad` | measured |
 
 Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net), branch `DOAPQ`, test `test/functional/pool_pq_mixed_load.py`. The simulated miners: `test/load/stratum-sim.js` in `elektron-net-ppool`.
 
@@ -22,6 +22,18 @@ Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net
 PPOOL_DIR=/path/to/elektron-net-ppool PQ_TXS=3000 MINERS=100 PQ_RESULTS_FILE=results.txt \
   python3 test/functional/pool_pq_mixed_load.py --configfile=build/test/config.ini
 ```
+
+## Overview: 99 to 100 miners, full PQ blocks, current code of each pool
+
+| Pool and mode | Calls to the node per block | Miners hold the new job after | Stale work per miner and block | Pool CPU, 6 blocks | Pool memory |
+| --- | --- | --- | --- | --- | --- |
+| `ppool` PPLNS | 1 | 0.3 to 0.5 s | 0.17 s (0.3 %) | 0.8 to 1.1 s | 260 to 280 MB |
+| `photonpool` solo | 8 | 0.86 to 0.92 s | 0.56 s (0.9 %) | 0.9 s | 159 MB |
+| `photonpool` PPLNS | 6 to 7 | 0.40 to 0.49 s | 0.00 s | 0.7 s | 171 MB |
+| `photonpool` PPS | 5 to 7 | 0.42 to 0.57 s | 0.00 s | 0.8 s | 210 MB |
+| `pool` solo | 1 | 0.30 to 0.72 s | 0.14 s (0.23 %) | 1.5 s | 365 MB |
+
+Before the changes of this work: `ppool` 19 to 51 s and 27 % stale, `photonpool` solo 25 s and 22.6 % stale, `pool` 26 to 86 s and 34.7 % stale, each with several GB of memory and 130 to 470 s of pool CPU. The numbers come from the sections below; the probe of stale work differs a little per pool (see the sections), so read the table as an order of magnitude.
 
 ## Pool `ppool` (PPLNS)
 
@@ -305,7 +317,7 @@ photonpool peak memory over the money run: 213 MB
 
 ## Pool `pool` (solo)
 
-Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool), branch `DOAPQ`. Solo only: every miner has its own coinbase that pays the miner's address directly, so every miner needs its own attestation. "Before" is the pool as it was, one `getblocktemplate` per miner and block (`BATCH_WINDOW_MS=0`); "after" is the commit with `getattestationbatch` (`c2645ef` and the follow-up with one batch call at a time). 99 simulated miners with 99 different addresses, the same mempool of 6,000 mixed transactions, 6 blocks. Test: `POOL=pool POOL_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/pool_pq_mixed_load.py`.
+Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool), branch `DOAPQ`. Solo only: every miner has its own coinbase that pays the miner's address directly, so every miner needs its own attestation. "Before" is the pool as it was, one `getblocktemplate` per miner and block (`BATCH_WINDOW_MS=0`); "after" is `acbf6ad` with `getattestationbatch` (one batch call at a time). 99 simulated miners with 99 different addresses, the same mempool of 6,000 mixed transactions, 6 blocks. Test: `POOL=pool POOL_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/pool_pq_mixed_load.py`.
 
 | | one `getblocktemplate` per miner | one `getattestationbatch` call |
 | --- | --- | --- |
