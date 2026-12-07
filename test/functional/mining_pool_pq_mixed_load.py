@@ -451,22 +451,29 @@ path = "{workdir / 'photond.db'}"
         # A batch pays every miner with a share in the window of the blocks that matured so far: one more
         # scheduler run (PAYOUT_INTERVAL_MINUTES=1) after the last block matured pays the rest.
         time.sleep(70)
-        batches = pattern.findall(logfile.read_text())
-        txids = [m[0] for m in batches]
+        db = sqlite3.connect(str(workdir / "DB" / "public-pool.sqlite"))
+        table = db.execute("select name from sqlite_master where name like '%payout%ledger%'").fetchone()[0]
+        # Mine every batch the pool has sent until the ledger shows all of them as confirmed.
+        deadline = time.time() + 300
+        while True:
+            batches = pattern.findall(logfile.read_text())
+            txids = [m[0] for m in batches]
+            mempool = node.getrawmempool()
+            pending = [t for t in txids if t in mempool]
+            if pending:
+                self.generateblock(node, output=burner, transactions=pending, sync_fun=self.no_op)
+            open_rows = db.execute(f"select count(*) from \"{table}\" where status != 'CONFIRMED'").fetchone()[0]
+            if not pending and open_rows == 0:
+                break
+            assert time.time() < deadline, f"payout ledger not confirmed: {open_rows} rows open"
+            time.sleep(3)
         paid_miners, total_lep = sum(int(m[1]) for m in batches), sum(int(m[2]) for m in batches)
-        self.log_bench("payout", f"{paid_miners} miners, {total_lep} lep, {len(txids)} transaction(s) {', '.join(t[:16] for t in txids)}")
-        mempool = node.getrawmempool()
-        pending = [t for t in txids if t in mempool]
-        if pending:
-            self.generateblock(node, output=burner, transactions=pending, sync_fun=self.no_op)
+        self.log_bench("payout", f"{paid_miners} miner payments, {total_lep} lep, {len(txids)} transaction(s)")
         raws = [pool_wallet.gettransaction(t, True, True)["decoded"] for t in txids]
         for raw in raws:
             self.log_bench("payout transaction", f"{raw['weight']} WU, {len(raw['vin'])} inputs, {len(raw['vout'])} outputs")
             assert raw["weight"] <= 400_000, "payout is not standard"
 
-        db = sqlite3.connect(str(workdir / "DB" / "public-pool.sqlite"))
-        table = db.execute("select name from sqlite_master where name like '%payout%ledger%'").fetchone()[0]
-        self.wait_until(lambda: db.execute(f"select count(*) from \"{table}\" where status != 'CONFIRMED'").fetchone()[0] == 0, timeout=240, check_interval=3)
         rows = db.execute(f"select minerAddress, sum(amountSats) from \"{table}\" group by minerAddress").fetchall()
         ledger = {a: int(s) for a, s in rows}
         on_chain = {}
