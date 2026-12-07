@@ -546,7 +546,10 @@ std::vector<CTransactionRef> TestChain100Setup::PopulateMempool(FastRandomContex
     std::deque<std::pair<COutPoint, CAmount>> unspent_prevouts, undo_info;
     std::transform(m_coinbase_txns.begin(), m_coinbase_txns.end(), std::back_inserter(unspent_prevouts),
         [](const auto& tx){ return std::make_pair(COutPoint(tx->GetHash(), 0), tx->vout[0].nValue); });
-    while (num_transactions > 0 && !unspent_prevouts.empty()) {
+    // With the smaller subsidy of this chain the funds run out before `num_transactions` transactions fit the mempool
+    // limits; without a limit on the failures in a row the loop would never end.
+    size_t failures_in_a_row{0};
+    while (num_transactions > 0 && !unspent_prevouts.empty() && failures_in_a_row < 10000) {
         // The number of inputs and outputs are randomly chosen, between 1-5
         // and 1-25 respectively.
         CMutableTransaction mtx = CMutableTransaction();
@@ -588,6 +591,7 @@ std::vector<CTransactionRef> TestChain100Setup::PopulateMempool(FastRandomContex
                 }
             }
         }
+        failures_in_a_row = success ? 0 : failures_in_a_row + 1;
         if (success) {
             mempool_transactions.push_back(ptx);
             if (amount_per_output > 3000) {

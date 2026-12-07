@@ -59,7 +59,7 @@ static void AssembleBlock(benchmark::Bench& bench)
 static void BlockAssemblerAddPackageTxns(benchmark::Bench& bench)
 {
     FastRandomContext det_rand{true};
-    auto testing_setup{MakeNoLogFileContext<TestChain100Setup>()};
+    auto testing_setup{MakeNoLogFileContext<TestChain100Setup>(ChainType::REGTEST, {.extra_args = {"-testintrablockfixheight=0"}}) /* packages of dependent transactions */};
     testing_setup->PopulateMempool(det_rand, /*num_transactions=*/1000, /*submit=*/true);
     BlockAssembler::Options assembler_options;
     assembler_options.test_block_validity = false;

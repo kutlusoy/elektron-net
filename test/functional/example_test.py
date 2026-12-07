@@ -180,6 +180,9 @@ class ExampleTest(BitcoinTestFramework):
             block_message = msg_block(block)
             # Send message is used to send a P2P message to the node over our P2PInterface
             peer_messaging.send_without_ping(block_message)
+            # Every block carries the UTXO attestation of the chain it is built on, so the node has to have the
+            # previous block before the next one is built (see test_framework.blocktools.set_attestation_node).
+            self.wait_until(lambda: self.nodes[0].getbestblockhash() == block.hash_hex)
             self.tip = block.hash_int
             blocks.append(self.tip)
             self.block_time += 1
