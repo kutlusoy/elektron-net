@@ -8,7 +8,7 @@ Status: one section per pool. All three pools are measured: `ppool` (PPLNS), `ph
 | `photonpool` | solo, PPLNS, PPS | [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) | `27b8aea` (and the commit before it) | measured |
 | `pool` | solo | [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool) | `acbf6ad` | measured |
 
-Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net), branch `DOAPQ`, test `test/functional/pool_pq_mixed_load.py`. The simulated miners: `test/load/stratum-sim.js` in `elektron-net-ppool`.
+Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net), branch `DOAPQ`, test `test/functional/mining_pool_pq_mixed_load.py`. The simulated miners: `test/load/stratum-sim.js` in `elektron-net-ppool`.
 
 ## Setup
 
@@ -16,11 +16,11 @@ Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net
 - Node: `elektron-net`, branch `DOAPQ`.
 - Mempool: 3,000 normal transactions and 3,000 PQ-sized payments (one input with a 7,893 byte witness, two witness version 2 outputs, 8,708 WU), see `mempool_pq_sized_load.py` for why a standard P2WSH spend stands in for the not yet standard PQ spend.
 - 100 simulated Stratum miners (`elektron-net-ppool/test/load/stratum-sim.js`), user agent NerdMinerV2.
-- Test: `test/functional/pool_pq_mixed_load.py`, started as
+- Test: `test/functional/mining_pool_pq_mixed_load.py`, started as
 
 ```bash
 PPOOL_DIR=/path/to/elektron-net-ppool PQ_TXS=3000 MINERS=100 PQ_RESULTS_FILE=results.txt \
-  python3 test/functional/pool_pq_mixed_load.py --configfile=build/test/config.ini
+  python3 test/functional/mining_pool_pq_mixed_load.py --configfile=build/test/config.ini
 ```
 
 ## Overview: 99 to 100 miners, full PQ blocks, current code of each pool
@@ -198,7 +198,7 @@ About half of the remaining delay at 500 ms is the polling. At 100 ms the rest i
 
 ## Pool `photonpool` (solo, PPLNS, PPS)
 
-Repository: [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool), branch `DOAPQ`. Measured before the solo change at the commit before `27b8aea`, after at `27b8aea` (solo candidates from one batch call). Release build (`cargo build --release`), `[[stratum.ports]]` for solo, PPLNS and PPS, 99 simulated miners on each port in turn, the same mempool of 6,000 mixed transactions as above. Test: `POOL=photonpool PHOTON_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/pool_pq_mixed_load.py`.
+Repository: [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool), branch `DOAPQ`. Measured before the solo change at the commit before `27b8aea`, after at `27b8aea` (solo candidates from one batch call). Release build (`cargo build --release`), `[[stratum.ports]]` for solo, PPLNS and PPS, 99 simulated miners on each port in turn, the same mempool of 6,000 mixed transactions as above. Test: `POOL=photonpool PHOTON_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/mining_pool_pq_mixed_load.py`.
 
 ### Job distribution at a new block, 99 miners, full PQ blocks
 
@@ -317,7 +317,7 @@ photonpool peak memory over the money run: 213 MB
 
 ## Pool `pool` (solo)
 
-Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool), branch `DOAPQ`. Solo only: every miner has its own coinbase that pays the miner's address directly, so every miner needs its own attestation. "Before" is the pool as it was, one `getblocktemplate` per miner and block (`BATCH_WINDOW_MS=0`); "after" is `acbf6ad` with `getattestationbatch` (one batch call at a time). 99 simulated miners with 99 different addresses, the same mempool of 6,000 mixed transactions, 6 blocks. Test: `POOL=pool POOL_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/pool_pq_mixed_load.py`.
+Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool), branch `DOAPQ`. Solo only: every miner has its own coinbase that pays the miner's address directly, so every miner needs its own attestation. "Before" is the pool as it was, one `getblocktemplate` per miner and block (`BATCH_WINDOW_MS=0`); "after" is `acbf6ad` with `getattestationbatch` (one batch call at a time). 99 simulated miners with 99 different addresses, the same mempool of 6,000 mixed transactions, 6 blocks. Test: `POOL=pool POOL_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/mining_pool_pq_mixed_load.py`.
 
 | | one `getblocktemplate` per miner | one `getattestationbatch` call |
 | --- | --- | --- |
@@ -383,7 +383,7 @@ pool solo peak memory over the money run: 420 MB
 
 ## Payout that needs more coins than one transaction takes (`ppool` and `photonpool`)
 
-Repositories: [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool) (`00e9b39`) and [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) (`888879d`), branch `DOAPQ`. `pool` (solo) pays no one. Test: `test/functional/pool_payout_weight.py` (`PPOOL_DIR=...`, or `POOL=photonpool PHOTON_DIR=...`).
+Repositories: [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool) (`00e9b39`) and [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) (`888879d`), branch `DOAPQ`. `pool` (solo) pays no one. Test: `test/functional/mining_pool_payout_weight.py` (`PPOOL_DIR=...`, or `POOL=photonpool PHOTON_DIR=...`).
 
 The node refuses a transaction above the standard weight of 400,000 WU: about 1,470 inputs with normal signatures, 48 with post-quantum signatures (about 8,060 WU per input). A pool wallet that holds coinbase outputs of 5 coins needs 100 inputs for 500 coins. Before this change both pools sent every payout in one transaction: the node refused it, the pool kept the rows pending and tried the same payout again in every cycle.
 

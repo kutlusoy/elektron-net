@@ -89,6 +89,8 @@ EXTENDED_SCRIPTS = [
     # Longest test should go first, to favor running tests in parallel
     'feature_pq_sized_transactions.py',
     'mempool_pq_sized_load.py',
+    'mining_pool_pq_mixed_load.py',
+    'mining_pool_payout_weight.py',
     'feature_pruning.py',
     'feature_dbcrash.py',
     'feature_index_prune.py',
