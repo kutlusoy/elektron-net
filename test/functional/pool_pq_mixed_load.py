@@ -193,7 +193,7 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         env.update(extra_env or {})
         env.update(json.loads(os.environ.get("POOL_EXTRA_ENV", "{}")))
         log = open(workdir / "pool.log", "w")
-        proc = subprocess.Popen(["node", str(self.ppool_dir / "dist" / "main.js")], cwd=str(workdir), env=env, stdout=log, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(["node", str(self.daemon_dir / "dist" / "main.js")], cwd=str(workdir), env=env, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.time() + 90
         while time.time() < deadline:
             if proc.poll() is not None:
@@ -670,6 +670,39 @@ path = "{workdir / 'photond.db'}"
         self.log_bench("photonpool peak memory over the money run", f"{self.peak_rss_mb(pool.pid):.0f} MB")
         self.stop_proc(pool)
 
+    def solo_blocks(self, sim, addresses, label):
+        """Every miner finds a block; each coinbase must pay exactly that miner."""
+        node = self.nodes[0]
+        times = []
+        for i, addr in enumerate(addresses):
+            times.append(self.find_block(sim, i))
+            cb = node.getblock(node.getbestblockhash(), 2)["tx"][0]
+            payees = [o for o in cb["vout"] if o["scriptPubKey"].get("address")]
+            assert_equal([o["scriptPubKey"]["address"] for o in payees], [addr])
+            assert int(round(payees[0]["value"] * COIN)) >= 5 * COIN >> (node.getblockcount() // 150), "the miner is paid less than the subsidy"
+        times.sort()
+        self.log_bench(f"[{label}] blocks found", f"{len(times)}; submit to block in the node: median {times[len(times) // 2]:.0f} ms, max {times[-1]:.0f} ms; each coinbase pays the miner directly (one payout output)")
+
+    def run_pool_solo(self, miner_addresses, burner):
+        node = self.nodes[0]
+        while node.getblockcount() < 125:
+            self.generateblock(node, output=burner, transactions=[], sync_fun=self.no_op)
+        pool_address = burner
+        variants = (("one getblocktemplate per miner", {"BATCH_WINDOW_MS": "0"}), ("one getattestationbatch call", {"BATCH_WINDOW_MS": "20"}))
+        for label, env in variants:
+            tag = f"pool solo, {label}"
+            env = dict(env, HOBBY_MINER_DIFFICULTY="1000000")
+            self.job_rounds(tag, lambda env=env: self.start_pool(f"pool_{env['BATCH_WINDOW_MS']}", 1000, pool_address, env),
+                            self.stratum_port, miner_addresses, burner)
+        self.log.info("pool solo: the money")
+        pool, workdir = self.start_pool("pool_money", 1000, pool_address, {"BATCH_WINDOW_MS": "20", "HOBBY_MINER_DIFFICULTY": "0.000000000001"})
+        sim = Sim(self, self.stratum_port, miner_addresses, workdir)
+        self.wait_until(lambda: len(sim.first) == len(miner_addresses), timeout=300, check_interval=0.5)
+        self.solo_blocks(sim, miner_addresses, "pool solo")
+        sim.stop()
+        self.log_bench("pool solo peak memory over the money run", f"{self.peak_rss_mb(pool.pid):.0f} MB")
+        self.stop_proc(pool)
+
     def run_photon(self, pool_wallet, miners_wallet, miner_addresses, burner):
         pool_addresses = [pool_wallet.getnewaddress() for _ in range(4)]
         # PPS needs a funded pool wallet (reserve_min): four block rewards go to the pool wallet and mature.
@@ -697,11 +730,18 @@ path = "{workdir / 'photond.db'}"
                 raise SkipTest("PHOTON_DIR with a release build of elektron-net-photonpool is needed")
             self.photon_dir = Path(photon)
             self.ppool_dir = Path(os.environ["PPOOL_DIR"])  # the simulated miners
+        elif which == "pool":
+            solo = os.environ.get("POOL_DIR")
+            if not solo or not (Path(solo) / "dist" / "main.js").exists():
+                raise SkipTest("POOL_DIR with a built elektron-net-pool is needed")
+            self.daemon_dir = Path(solo)
+            self.ppool_dir = Path(os.environ["PPOOL_DIR"])  # the simulated miners
         else:
             ppool = os.environ.get("PPOOL_DIR")
             if not ppool or not (Path(ppool) / "dist" / "main.js").exists():
                 raise SkipTest("PPOOL_DIR with a built elektron-net-ppool is needed")
             self.ppool_dir = Path(ppool)
+            self.daemon_dir = self.ppool_dir
         self.stratum_port, self.api_port = p2p_port(8), p2p_port(9)
         total = int(os.environ.get("PQ_TXS", "300"))
         miners = int(os.environ.get("MINERS", "100"))
@@ -720,6 +760,9 @@ path = "{workdir / 'photond.db'}"
 
         if which == "photonpool":
             self.run_photon(pool_wallet, miners_wallet, miner_addresses, burner)
+            return
+        if which == "pool":
+            self.run_pool_solo(miner_addresses, burner)
             return
 
         self.log.info("Template sharing")
