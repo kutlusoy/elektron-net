@@ -166,6 +166,40 @@ be the weak point at a burst. Pools with poor links will lose more blocks than w
 ones, which favours large pools. Measure it with real latency before a PQ activation height is
 fixed (open phase 2).
 
+## Signing time on hardware wallets (external figures, not verified here)
+
+The tables below were published in a public post that quotes a benchmark by Blockstream
+Research together with the Jade, Trezor, Ledger and BitBox teams. They were copied from a
+screenshot of that post and have not been reproduced by us. Signing time of one signature:
+
+| Signature | Jade Plus | Trezor Safe 3/5/7 | Ledger Nano gen5/s+ | BitBox02 Nova |
+|---|---|---|---|---|
+| SLH-DSA-SHA2-128 (7,856 B) | 52.85 s | 65.31 s | 120.12 s | 100.1 s |
+| SPHINCS+ 2^40 (5,776 B) | 43.28 s | 53.45 s | 94.98 s | 78.4 s |
+| SHRINCS-L (swn=96, 1,092 B) | 3.31 s | 3.01 s | 8.04 s | 5.5 s |
+| UXMSS (SHRINCS-L, swn=140, 1,092 B) | 225.63 s | 264.74 s | 572.78 s | 334.6 s |
+| UXMSS (SHRINCS-B, 324 B) | 21.75 s | 25.82 s | 41.83 s | 30.9 s |
+| XMSS 2^10 (696 B) | 57.8 s | 75.63 s | 118.2 s | 79.6 s |
+
+Elektron Net uses SLH-DSA-SHA2-128 (EIP-0002), the first row.
+
+Consequences for Elektron Net:
+
+- Nodes, miners and pools only verify. That cost is measured in this guideline (0.478 ms per
+  signature on one thread) and is not affected by the signing time.
+- A hardware wallet signs every input separately. A payment with 100 inputs (for example
+  500 ELEK from 5 ELEK coinbase outputs) takes about 88 minutes of pure signing time on a
+  Jade Plus and about 200 minutes on a Ledger, using the figures above. Pool payouts with many
+  inputs are therefore not practical to sign on a hardware wallet. Software wallets are not
+  affected.
+- Few, large outputs keep both the signing time and the transaction weight low. This matches
+  the splitting and consolidation of payouts described in guideline-payout-weight-limit.md.
+- SHRINCS (and the variant SHRINCS+, which Adam Back is reported to favour for Bitcoin) signs
+  in 3 to 8 seconds on the same devices with a 1,092 byte signature. It is a different scheme
+  and would be a consensus decision in a new EIP. EIP-0002 specifies SLH-DSA and nothing is
+  changed here. Before such a decision its security assumptions, the state that a signer has
+  to keep, and the maturity of its implementations must be checked.
+
 ## Open phases
 
 1. Final verifier: repeat the measurement inside `ConnectBlock` with the final FIPS 205
