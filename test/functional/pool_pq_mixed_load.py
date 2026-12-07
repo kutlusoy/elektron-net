@@ -690,6 +690,8 @@ path = "{workdir / 'photond.db'}"
         pool_address = burner
         variants = (("one getblocktemplate per miner", {"BATCH_WINDOW_MS": "0"}), ("one getattestationbatch call", {"BATCH_WINDOW_MS": "20"}))
         for label, env in variants:
+            if os.environ.get("SKIP_NOSHARE") and env["BATCH_WINDOW_MS"] == "0":
+                continue
             tag = f"pool solo, {label}"
             env = dict(env, HOBBY_MINER_DIFFICULTY="1000000")
             self.job_rounds(tag, lambda env=env: self.start_pool(f"pool_{env['BATCH_WINDOW_MS']}", 1000, pool_address, env),

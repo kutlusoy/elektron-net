@@ -1,12 +1,12 @@
 # Benchmark Results: Pool Load with Mixed Normal and PQ-sized Transactions
 
-Status: one section per pool. `ppool` (PPLNS) and `photonpool` (solo, PPLNS, PPS) are measured; `pool` (solo) follows in its own section of this file.
+Status: one section per pool. All three pools are measured: `ppool` (PPLNS), `photonpool` (solo, PPLNS, PPS) and `pool` (solo).
 
 | Pool | Modes | Repository | Measured commit | Status |
 | --- | --- | --- | --- | --- |
 | `ppool` | PPLNS | [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool) | `10ac98f` (runs A, B), `e871c34` (run C) | measured |
 | `photonpool` | solo, PPLNS, PPS | [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) | `27b8aea` (and the commit before it) | measured |
-| `pool` | solo | [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool) | | not yet |
+| `pool` | solo | [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool) | `c2645ef` and the follow-up commit | measured |
 
 Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net), branch `DOAPQ`, test `test/functional/pool_pq_mixed_load.py`. The simulated miners: `test/load/stratum-sim.js` in `elektron-net-ppool`.
 
@@ -305,11 +305,73 @@ photonpool peak memory over the money run: 213 MB
 
 ## Pool `pool` (solo)
 
-Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool). Not yet measured.
+Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool), branch `DOAPQ`. Solo only: every miner has its own coinbase that pays the miner's address directly, so every miner needs its own attestation. "Before" is the pool as it was, one `getblocktemplate` per miner and block (`BATCH_WINDOW_MS=0`); "after" is the commit with `getattestationbatch` (`c2645ef` and the follow-up with one batch call at a time). 99 simulated miners with 99 different addresses, the same mempool of 6,000 mixed transactions, 6 blocks. Test: `POOL=pool POOL_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/pool_pq_mixed_load.py`.
+
+| | one `getblocktemplate` per miner | one `getattestationbatch` call |
+| --- | --- | --- |
+| calls to the node per block | 173 to 366 | 1 |
+| all miners hold the new job after | 25.7 to 85.8 s (median 11 to 39 s) | 0.30 to 0.72 s |
+| stale work per miner and block | 20.8 s (34.7 %) | 0.14 s (0.23 %) |
+| jobs that repeat earlier work | 25 of 14,527 | 0 of 626 |
+| pool CPU for 6 blocks | 472.9 s | 1.5 s |
+| node CPU for 6 blocks | 131.4 s | 0.9 s |
+| pool peak memory | 4,629 MB | 365 MB |
+
+Money: 99 miners each find a block through the pool; each coinbase has exactly one payout output, the address of the miner that found it, and the node accepts the block. The node has the block 21 ms (median), 167 ms (max) after the share. This also proves that the coinbase the pool builds from the batch answer is the one the node attests.
+
+What was changed in the pool:
+
+- The templates of all miners that ask within 20 ms (`BATCH_WINDOW_MS`) come from one `getattestationbatch` call (500 addresses per call). The node serves at most two batch calls at a time, so the pool runs one at a time; miners that ask meanwhile are served together by the next call. A busy node is asked again after 50 ms; an older node or one that is still syncing is asked one address at a time for 60 s.
+- Miners with the same address share one template (`TEMPLATE_SHARE_MS`), as in `ppool`.
+- The decoded transactions and the Merkle data are computed once per batch and shared by all addresses.
+- A defect that existed before: the first template of a new block removed the jobs and templates of all other addresses, so their miners got "Job Template not found" until the next refresh. Only a new height clears them now.
+- The RPC error behind an HTTP 500 was hidden by the HTTP client; it is read now (the pool needs it to see "busy").
+- The old specs of the jobs service and the found-block test were outdated; they are repaired, new tests cover batching, the single call at a time, the busy retry, the fallback and the shared decoding (83 tests).
+
+### Raw results, before (one `getblocktemplate` per miner)
+
+```
+[pool solo, one getblocktemplate per miner] 99 miners connected and got a job: 14.5 s, 99 template calls to the node
+[pool solo, one getblocktemplate per miner] new block 1: 198 template calls to the node, all 99 miners hold the new job after 25654 ms (median 11244 ms)
+[pool solo, one getblocktemplate per miner] new block 2: 198 template calls to the node, all 99 miners hold the new job after 46879 ms (median 32467 ms)
+[pool solo, one getblocktemplate per miner] new block 3: 173 template calls to the node, all 99 miners hold the new job after 29713 ms (median 20487 ms)
+[pool solo, one getblocktemplate per miner] new block 4: 228 template calls to the node, all 99 miners hold the new job after 37966 ms (median 28292 ms)
+[pool solo, one getblocktemplate per miner] new block 5: 366 template calls to the node, all 99 miners hold the new job after 85766 ms (median 38622 ms)
+[pool solo, one getblocktemplate per miner] new block 6: 198 template calls to the node, all 99 miners hold the new job after 34693 ms (median 27609 ms)
+[pool solo, one getblocktemplate per miner] probe shares during the 6 blocks: 26126 shares, 12381 stale, 0 duplicate, answers {"Difficulty too low": 13745, "Job not found": 3929, "Job Template not found": 8452}
+[pool solo, one getblocktemplate per miner] stale work per miner and block: 20.84 s (of a 60 s block interval: 34.74 %)
+[pool solo, one getblocktemplate per miner] jobs that repeat earlier work of the same miner: 25 of 14527
+[pool solo, one getblocktemplate per miner] CPU for the 6 blocks: pool 472.9 s, node 131.4 s
+[pool solo, one getblocktemplate per miner] pool peak memory: 4629 MB
+```
+
+### Raw results, after (one `getattestationbatch` call)
+
+```
+pool address: rbe1qhpew2v8jdheaxaemga42agfqte9zr6jsdvavek
+PQ-sized payment: 8708 WU
+mixed mempool: 6000 transactions (3000 normal, 3000 PQ-sized), 6.84 MB, accepted 51 tx/s
+relay of the mixed mempool: 237.9 s
+getblocktemplate with the mixed mempool: 125 ms, 6.74 MB of JSON, 3315 transactions, 3988020 WU
+[pool solo, one getattestationbatch call] 99 miners connected and got a job: 1.5 s, 4 template calls to the node
+[pool solo, one getattestationbatch call] new block 1: 1 template calls to the node, all 99 miners hold the new job after 716 ms (median 686 ms)
+[pool solo, one getattestationbatch call] new block 2: 1 template calls to the node, all 99 miners hold the new job after 335 ms (median 306 ms)
+[pool solo, one getattestationbatch call] new block 3: 1 template calls to the node, all 99 miners hold the new job after 380 ms (median 351 ms)
+[pool solo, one getattestationbatch call] new block 4: 1 template calls to the node, all 99 miners hold the new job after 456 ms (median 420 ms)
+[pool solo, one getattestationbatch call] new block 5: 1 template calls to the node, all 99 miners hold the new job after 302 ms (median 267 ms)
+[pool solo, one getattestationbatch call] new block 6: 1 template calls to the node, all 99 miners hold the new job after 401 ms (median 319 ms)
+[pool solo, one getattestationbatch call] probe shares during the 6 blocks: 354 shares, 81 stale, 0 duplicate, answers {"Difficulty too low": 273, "Job not found": 81}
+[pool solo, one getattestationbatch call] stale work per miner and block: 0.14 s (of a 60 s block interval: 0.23 %)
+[pool solo, one getattestationbatch call] jobs that repeat earlier work of the same miner: 0 of 626
+[pool solo, one getattestationbatch call] CPU for the 6 blocks: pool 1.5 s, node 0.9 s
+[pool solo, one getattestationbatch call] pool peak memory: 365 MB
+[pool solo] blocks found: 99; submit to block in the node: median 21 ms, max 167 ms; each coinbase pays the miner directly (one payout output)
+pool solo peak memory over the money run: 420 MB
+```
 
 ## Limits of these results
 
 - Regtest, one machine. No network latency and no real ASIC hardware. The simulated miners send no work; shares carry random nonces. Block propagation between several nodes is not part of this test.
 - The PQ-sized payments carry a standard P2WSH witness of the size of a PQ spend, not a PQ signature. The cost of verifying real signatures is in `guideline-pq-benchmarks.md`.
-- Each pool section lists the pools covered so far; the others are marked as not yet measured.
+- The three pools are measured the same way (same node, same mempool, same simulated miners); each section says which commit was measured.
 - Both pools are measured with 99 to 100 simulated miners that send no work. A real farm sends many more shares and has real links; the numbers show the cost of the pool and node side per block change.
