@@ -62,7 +62,7 @@ standard policy limit of 400,000 WU per transaction does not: the largest paymen
 mempool takes has 48 inputs (396,834 WU, 240 ELEK from 5 ELEK coins), the 49th input is
 rejected with `tx-size`. A 500 ELEK payout therefore needs three payments, or a
 consolidation of the coins beforehand. Pools and miners should consolidate in quiet
-periods and pay from larger outputs. `ppool` and `photonpool` now split such a payout by themselves and merge small wallet coins (see `benchmark-results-pq-pool-load.md`); a larger standard weight limit for PQ inputs remains an open protocol question for EIP-0002.
+periods and pay from larger outputs. `ppool` and `photonpool` now split such a payout by themselves and merge small wallet coins (see `benchmark-results-pq-pool-load.md`). Decision: the standard weight limit of 400,000 WU stays as it is. Transactions without post-quantum signatures continue to be sent next to the PQ ones, so a larger limit is not needed now; it can be revisited if PQ payments dominate.
 
 ### Mempool and relay: `mempool_pq_sized_load.py`
 

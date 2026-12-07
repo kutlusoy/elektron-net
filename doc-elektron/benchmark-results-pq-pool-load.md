@@ -399,7 +399,7 @@ The signatures of this chain are still normal ones, so the test makes the pool h
 
 How it works: the pool takes the answer of the wallet (it counts the real inputs, so no weight model is needed). A payout the wallet refuses for its weight is split into two groups of about the same total, each is sent on its own, recursively. An account that alone needs more coins than fit stays pending and the coins are merged at once. Above `PAYOUT_CONSOLIDATE_ABOVE_COINS` (`ppool`) or `payout.consolidate_above_coins` (`photonpool`), default 200, the smallest coins are merged with `sendall` and exactly these inputs, 100 at a time, halved while the node says the transaction is too big, at most 3 transactions per payout cycle.
 
-With post-quantum signatures the same code splits at 48 inputs: a payout of 500 coins from 100 coinbase outputs needs 3 transactions, or one merge into larger coins beforehand and then one small payout. This is calculated from the weight of a PQ input; the wallet cannot sign post-quantum inputs yet, so it is not measured.
+With post-quantum signatures the same code splits at 48 inputs: a payout of 500 coins from 100 coinbase outputs needs 3 transactions, or one merge into larger coins beforehand and then one small payout. This is calculated from the weight of a PQ input; the wallet cannot sign post-quantum inputs yet, so it is not measured. The standard weight limit stays at 400,000 WU (decision of the maintainer: transactions without post-quantum signatures continue next to the PQ ones, so it is not urgent).
 
 ## Limits of these results
 
