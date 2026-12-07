@@ -428,7 +428,7 @@ void MinerTestingSetup::TestBasicMining(const CScript& scriptPubKey, const std::
         // orphan in tx_mempool, template creation fails
         hash = tx.GetHash();
         TryAddToMempool(tx_mempool, entry.Fee(LOWFEE).Time(Now<NodeSeconds>()).FromTx(tx));
-        BOOST_CHECK_EXCEPTION(mining->createNewBlock(options, /*cooldown=*/false), std::runtime_error, HasReason("failed to compute UTXO attestation"));
+        BOOST_CHECK(!mining->createNewBlock(options, /*cooldown=*/false)); // attestation cannot be computed: no template
     }
 
     {
@@ -482,7 +482,7 @@ void MinerTestingSetup::TestBasicMining(const CScript& scriptPubKey, const std::
         tx.vout[0].scriptPubKey = CScript() << OP_2;
         hash = tx.GetHash();
         TryAddToMempool(tx_mempool, entry.Fee(HIGHFEE).Time(Now<NodeSeconds>()).SpendsCoinbase(true).FromTx(tx));
-        BOOST_CHECK_EXCEPTION(mining->createNewBlock(options, /*cooldown=*/false), std::runtime_error, HasReason("failed to compute UTXO attestation"));
+        BOOST_CHECK(!mining->createNewBlock(options, /*cooldown=*/false)); // attestation cannot be computed: no template
     }
 
     {
