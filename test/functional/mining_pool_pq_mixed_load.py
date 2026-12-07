@@ -615,14 +615,19 @@ path = "{workdir / 'photond.db'}"
         subsidy = self.align_era(burner)
         sim = Sim(self, self.photon_ports["pps"], groups["pps"], workdir)
         self.wait_until(lambda: len(sim.first) == len(groups["pps"]), timeout=300, check_interval=0.5)
+        # The subsidy halves every 150 blocks and every valid share here is a block, so a run of more than
+        # 150 shares crosses a halving: the subsidy of every share's block is noted.
+        pps_subsidy = {}
         for rnd in range(shares_each):
             for i in range(len(groups["pps"])):
                 self.find_block(sim, i)
+                pps_subsidy.setdefault(groups["pps"][i], []).append(5 * COIN >> (node.getblockcount() // 150))
         sim.stop()
         shares = len(groups["pps"]) * shares_each
         self.log_bench("[photonpool pps] shares", f"{shares} valid shares from {len(groups['pps'])} miners (each was also a block, which goes to the pool treasury)")
-        net = subsidy * 0.98
-        value = net / net_diff
+        def pps_expected(a, d, c):
+            # d, c: total difficulty and number of the account's shares; every share has the same difficulty
+            return sum(min(d / c * (sub * 0.98 / net_diff), sub * 0.98) for sub in pps_subsidy[a])
 
         def pps_balances():
             return {a: c + p for a, c, p in db.execute("select account, confirmed, paid from balance where account in (%s)" % ",".join("?" * len(groups["pps"])), groups["pps"])}
@@ -632,18 +637,18 @@ path = "{workdir / 'photond.db'}"
         # the pool books the credits a little after it counted the shares
         def pps_booked():
             have = pps_balances()
-            return all(abs(have[a] - min(d * value, net * c)) <= 0.0001 * min(d * value, net * c) + 5 for a, (d, c) in rows.items())
+            return all(abs(have[a] - pps_expected(a, d, c)) <= 0.0001 * pps_expected(a, d, c) + 5 for a, (d, c) in rows.items())
         try:
             self.wait_until(pps_booked, timeout=120, check_interval=1)
         except AssertionError:
             pass
         worst = 0
         for a, (d, c) in rows.items():
-            expected = min(d * value, net * c)
+            expected = pps_expected(a, d, c)
             have = pps_balances()[a]
             worst = max(worst, abs(have - expected) / max(expected, 1))
             assert abs(have - expected) <= 0.0001 * expected + 5, f"{a}: PPS balance {have}, expected {expected:.0f}"
-        per_share = sum(min(d * value, net * c) for d, c in rows.values()) / shares
+        per_share = sum(pps_expected(a, d, c) for a, (d, c) in rows.items()) / shares
         self.log_bench("[photonpool pps] credit per share", f"{per_share:.0f} lep (share difficulty / network difficulty x subsidy x 0.98, at most a whole block); the {len(rows)} balances agree with the formula, largest deviation {worst:.2e}")
         paid = self.wait_payout(db, groups["pps"], burner, pool_wallet)
         for a in groups["pps"]:
