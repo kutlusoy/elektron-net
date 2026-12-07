@@ -647,8 +647,13 @@ path = "{workdir / 'photond.db'}"
         shares = len(groups["pps"]) * shares_each
         self.log_bench("[photonpool pps] shares", f"{shares} valid shares from {len(groups['pps'])} miners (each was also a block, which goes to the pool treasury)")
         def pps_expected(a, d, c):
-            # d, c: total difficulty and number of the account's shares; every share has the same difficulty
-            return sum(min(d / c * (sub * 0.98 / net_diff), sub * 0.98) for sub in pps_subsidy[a])
+            # The shares of an account differ in difficulty: the buckets of the ledger (one per minute) give
+            # them in the order they came in, the subsidy of each share's block comes from the chain.
+            diffs = []
+            for bd, bc in db.execute("select diff, cnt from share_buckets where mode = 2 and account = ? order by minute", (a,)):
+                diffs.extend([bd / bc] * bc)
+            assert_equal(len(diffs), len(pps_subsidy[a]))
+            return sum(min(sd * (sub * 0.98 / net_diff), sub * 0.98) for sd, sub in zip(diffs, pps_subsidy[a]))
 
         def pps_balances():
             return {a: c + p for a, c, p in db.execute("select account, confirmed, paid from balance where account in (%s)" % ",".join("?" * len(groups["pps"])), groups["pps"])}
