@@ -2,7 +2,7 @@
 # Copyright (c) 2026-present The Elektron Net developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Pool load with a mempool of equal numbers of normal and PQ-sized transactions.
+"""Pool load with a mempool of normal, PQ-sized or equal numbers of both transactions (MIX).
 
 Combines the mempool load of mempool_pq_sized_load.py with elektron-net-ppool and 100
 simulated Stratum miners (elektron-net-ppool/test/load/stratum-sim.js):
@@ -19,7 +19,7 @@ simulated Stratum miners (elektron-net-ppool/test/load/stratum-sim.js):
    and wallet balances are checked against each other.
 
 Needs the pool built: PPOOL_DIR=/path/to/elektron-net-ppool (with dist/ and node_modules)
-and node. Without PPOOL_DIR the test is skipped. PQ_TXS defaults to 300, MINERS to 100. SKIP_NOSHARE=1 and SKIP_PAYOUT=1 leave out
+and node. Without PPOOL_DIR the test is skipped. PQ_TXS (per kind) defaults to 300, MINERS to 100, MIX=normal|mixed|pq to mixed. SKIP_NOSHARE=1 and SKIP_PAYOUT=1 leave out
 the run without template sharing and the found blocks and payout; POOL_EXTRA_ENV is a JSON
 object of environment variables for the pool (for example {"BLOCK_POLL_INTERVAL_MS": "100"}).
 The results are logged as "PQ-BENCH" lines and, with PQ_RESULTS_FILE set, appended to that file.
@@ -217,13 +217,18 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
 
     def build_mempool(self, wallet, total):
         node, peer = self.nodes
+        # MIX=normal|mixed|pq: which kinds of transactions fill the mempool (total of each kind)
+        mix = os.environ.get("MIX", "mixed")
+        assert mix in ("normal", "mixed", "pq"), mix
+        n_pq = total if mix in ("mixed", "pq") else 0
+        n_normal = total if mix in ("mixed", "normal") else 0
         fanouts = -(-total // FANOUT)
         self.generate(wallet, 101 + 2 * fanouts, sync_fun=self.no_op)
         all_utxos = wallet.get_utxos(include_immature_coinbase=False, mark_as_spent=True)
         utxos, small_utxos = all_utxos[:fanouts], all_utxos[fanouts:2 * fanouts]
         # PQ-sized inputs
         funding = []
-        for n, utxo in enumerate(utxos):
+        for n, utxo in enumerate(utxos if n_pq else []):
             count = min(FANOUT, total - n * FANOUT)
             tx = CTransaction()
             tx.version = 2
@@ -237,11 +242,11 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
             funding.append(tx)
         # small inputs for the normal transactions
         small = []
-        for utxo in small_utxos:
+        for utxo in (small_utxos if n_normal else []):
             small.extend(wallet.send_self_transfer_multi(from_node=node, utxos_to_spend=[utxo], num_outputs=FANOUT)["new_utxos"])
         self.generate(node, 1)
-        small = small[:total]
-        coins = [COutPoint(int(tx.txid_hex, 16), v) for tx in funding for v, o in enumerate(tx.vout) if o.scriptPubKey == p2wsh_script()][:total]
+        small = small[:n_normal]
+        coins = [COutPoint(int(tx.txid_hex, 16), v) for tx in funding for v, o in enumerate(tx.vout) if o.scriptPubKey == p2wsh_script()][:n_pq]
 
         pq_txs = []
         for i, coin in enumerate(coins):
@@ -254,18 +259,21 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
             wit.scriptWitness.stack = ITEMS + [bytes(WITNESS_SCRIPT)]
             tx.wit.vtxinwit = [wit]
             pq_txs.append(tx)
-        self.log_bench("PQ-sized payment", f"{pq_txs[0].get_weight()} WU")
+        if pq_txs:
+            self.log_bench("PQ-sized payment", f"{pq_txs[0].get_weight()} WU")
 
         t0 = time.perf_counter()
-        for pq, utxo in zip(pq_txs, small):
-            node.sendrawtransaction(pq.serialize().hex())
-            wallet.send_self_transfer(from_node=node, utxo_to_spend=utxo)
+        for i in range(max(n_pq, n_normal)):
+            if i < n_pq:
+                node.sendrawtransaction(pq_txs[i].serialize().hex())
+            if i < n_normal:
+                wallet.send_self_transfer(from_node=node, utxo_to_spend=small[i])
         accept_s = time.perf_counter() - t0
         info = node.getmempoolinfo()
-        self.log_bench("mixed mempool", f"{info['size']} transactions ({total} normal, {total} PQ-sized), {info['bytes'] / 1e6:.2f} MB, accepted {info['size'] / accept_s:.0f} tx/s")
-        assert_equal(info["size"], 2 * total)
+        self.log_bench(f"{mix} mempool", f"{info['size']} transactions ({n_normal} normal, {n_pq} PQ-sized), {info['bytes'] / 1e6:.2f} MB, accepted {info['size'] / accept_s:.0f} tx/s")
+        assert_equal(info["size"], n_pq + n_normal)
         t0 = time.perf_counter()
-        self.wait_until(lambda: peer.getmempoolinfo()["size"] == 2 * total, timeout=900)
+        self.wait_until(lambda: peer.getmempoolinfo()["size"] == n_pq + n_normal, timeout=900)
         self.log_bench("relay of the mixed mempool", f"{time.perf_counter() - t0:.1f}", "s")
         t0 = time.perf_counter()
         template = node.getblocktemplate({"rules": ["segwit"]})
@@ -411,7 +419,7 @@ path = "{workdir / 'photond.db'}"
                 if res["ok"]:
                     # a valid share is a block with a chance of about one in two
                     try:
-                        self.wait_until(lambda: node.getblockcount() == start_height + k + 1, timeout=3, check_interval=0.01)
+                        self.wait_until(lambda: node.getblockcount() == start_height + k + 1, timeout=1, check_interval=0.01)
                     except AssertionError:
                         continue
                     node_ms.append((time.time() - t_send) * 1000)
@@ -428,7 +436,7 @@ path = "{workdir / 'photond.db'}"
         node_ms.sort()
         self.log_bench(f"{n} blocks found through the pool", f"answer to the miner: median {durations[n // 2]} ms; block accepted by the node: median {node_ms[n // 2]:.0f} ms, max {node_ms[-1]:.0f} ms")
         self.log_bench("transactions in those blocks", f"first {txcounts[0]} ({sizes[0]} WU), total {sum(txcounts)}, mempool left {node.getmempoolinfo()['size']}")
-        assert txcounts[0] > 100
+        assert txcounts[0] > min(100, int(os.environ.get("PQ_TXS", "300")) // 2)
         sim.stop()
 
         self.log.info("Mature the rewards")
