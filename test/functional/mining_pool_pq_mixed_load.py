@@ -528,11 +528,17 @@ path = "{workdir / 'photond.db'}"
     def ledger(self, workdir):
         return sqlite3.connect(str(workdir / "photond.db"), timeout=30)
 
-    def wait_payout(self, db, accounts, burner, pool_wallet):
+    def wait_payout(self, db, accounts, burner, pool_wallet, expected=None):
         """Waits for the payout of all accounts, mines it and returns {account: leptons} that the transaction paid."""
         node = self.nodes[0]
         q = ",".join("?" * len(accounts))
         self.wait_until(lambda: db.execute(f"select count(distinct account) from payout_items where account in ({q})", accounts).fetchone()[0] == len(accounts), timeout=240, check_interval=2)
+        if expected is not None:
+            # an account can be paid in more than one transaction: wait until all of them are booked
+            def booked():
+                items = dict(db.execute(f"select account, sum(amount) from payout_items where account in ({q}) group by account", accounts).fetchall())
+                return all(items.get(a) == v for a, v in expected.items())
+            self.wait_until(booked, timeout=120, check_interval=1)
         txids = [r[0] for r in db.execute(f"select distinct p.txid from payouts p join payout_items i on i.payout_id = p.id where p.status = 'broadcast' and p.txid is not null and i.account in ({q})", accounts)]
         mempool = node.getrawmempool()
         self.generateblock(node, output=burner, transactions=[t for t in txids if t in mempool], sync_fun=self.no_op)
@@ -691,7 +697,7 @@ path = "{workdir / 'photond.db'}"
         self.log_bench("[photonpool pplns] blocks", f"{blocks} blocks by {len(groups['pplns'])} miners; for every block the credits equal the window split of the shares, calculated again independently (largest deviation {max_dev} lep, from the order of floating point sums)")
         for _ in range(101):
             self.generateblock(node, output=burner, transactions=[], sync_fun=self.no_op)
-        paid = self.wait_payout(db, list(expected_total), burner, pool_wallet)
+        paid = self.wait_payout(db, list(expected_total), burner, pool_wallet, expected=expected_total)
         for a, v in expected_total.items():
             assert_equal(paid[a], v)
             assert_equal(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)), v)
