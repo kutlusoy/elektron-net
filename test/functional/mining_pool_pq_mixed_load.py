@@ -294,12 +294,15 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         if pool is None:
             pool, workdir = start()
         calls0, t0 = self.template_calls(), time.time()
-        sim = Sim(self, port, miner_addresses, workdir, probe_ms=1000)
+        # PROBE_MS: every miner sends a share every PROBE_MS ms (1000; a few ms simulates hungry ASIC miners)
+        probe_ms = int(os.environ.get("PROBE_MS", "1000"))
+        sim = Sim(self, port, miner_addresses, workdir, probe_ms=probe_ms)
         n = len(miner_addresses)
         self.wait_until(lambda: len(sim.first) == n, timeout=300, check_interval=0.5)
         self.log_bench(f"[{tag}] {n} miners connected and got a job", f"{time.time() - t0:.1f} s, {self.template_calls() - calls0} template calls to the node")
         time.sleep(3)
         sim.command(cmd="reset")
+        t_probe = time.time()
         cpu0 = self.cpu_seconds(pool.pid)
         node_cpu0 = self.cpu_seconds(node.process.pid)
         rounds = int(os.environ.get("ROUNDS", "3"))
@@ -316,9 +319,11 @@ class PoolPQMixedLoadTest(BitcoinTestFramework):
         total = sum(replies.values())
         stale = sum(v for k, v in replies.items() if "not found" in k.lower() or "stale" in k.lower())
         dup = sum(v for k, v in replies.items() if "uplicate" in k)
-        # every miner sends one probe share per second, so a stale share is a second of stale work
-        self.log_bench(f"[{tag}] probe shares during the {rounds} blocks", f"{total} shares, {stale} stale, {dup} duplicate, answers {json.dumps(replies)}")
-        self.log_bench(f"[{tag}] stale work per miner and block", f"{stale / (n * rounds):.2f} s (of a 60 s block interval: {100 * stale / (n * rounds) / 60:.2f} %)")
+        # every miner sends one probe share per probe_ms, so a stale share is probe_ms of stale work
+        elapsed = time.time() - t_probe
+        self.log_bench(f"[{tag}] probe shares during the {rounds} blocks", f"{total} shares ({total / elapsed:.0f} per second from {n} miners, one every {probe_ms} ms each), {stale} stale ({100 * stale / max(total, 1):.2f} %), {dup} duplicate ({100 * dup / max(total, 1):.3f} %), answers {json.dumps(replies)}")
+        stale_s = stale * probe_ms / 1000 / (n * rounds)
+        self.log_bench(f"[{tag}] stale work per miner and block", f"{stale_s:.2f} s (of a 60 s block interval: {100 * stale_s / 60:.2f} %)")
         self.log_bench(f"[{tag}] jobs that repeat earlier work of the same miner", f"{rep['repeatedJobs']} of {rep['notifies']}")
         self.log_bench(f"[{tag}] CPU for the {rounds} blocks", f"pool {self.cpu_seconds(pool.pid) - cpu0:.1f} s, node {self.cpu_seconds(node.process.pid) - node_cpu0:.1f} s")
         self.log_bench(f"[{tag}] pool peak memory", f"{self.peak_rss_mb(pool.pid):.0f} MB")
