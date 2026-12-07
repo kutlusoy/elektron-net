@@ -648,14 +648,28 @@ path = "{workdir / 'photond.db'}"
         sim.stop()
         shares = len(groups["pps"]) * shares_each
         self.log_bench("[photonpool pps] shares", f"{shares} valid shares from {len(groups['pps'])} miners (each was also a block, which goes to the pool treasury)")
-        def pps_expected(a, d, c):
-            # The shares of an account differ in difficulty: the buckets of the ledger (one per minute) give
-            # them in the order they came in, the subsidy of each share's block comes from the chain.
-            diffs = []
+        def pps_range(a):
+            """(lowest, highest) credit of the account. The ledger keeps one bucket per minute with the sum of the
+            difficulty of its shares: with one share in a bucket the credit is exact, with several the split
+            is unknown and the credit lies between the lowest and the highest value of a share's block."""
+            subs = list(pps_subsidy[a])
+            lo = hi = 0.0
             for bd, bc in db.execute("select diff, cnt from share_buckets where mode = 2 and account = ? order by minute", (a,)):
-                diffs.extend([bd / bc] * bc)
-            assert_equal(len(diffs), len(pps_subsidy[a]))
-            return sum(min(sd * (sub * 0.98 / net_diff), sub * 0.98) for sd, sub in zip(diffs, pps_subsidy[a]))
+                group, subs = subs[:bc], subs[bc:]
+                values = [sub * 0.98 / net_diff for sub in group]
+                caps = sum(sub * 0.98 for sub in group)
+                lo += min(bd * min(values), caps)
+                hi += min(bd * max(values), caps)
+            assert_equal(len(subs), 0)
+            return lo, hi
+
+        def pps_expected(a, d, c):
+            lo, hi = pps_range(a)
+            return lo if lo == hi else (lo + hi) / 2
+
+        def pps_ok(a, have):
+            lo, hi = pps_range(a)
+            return lo - (0.0001 * lo + 5) <= have <= hi + (0.0001 * hi + 5)
 
         def pps_balances():
             return {a: c + p for a, c, p in db.execute("select account, confirmed, paid from balance where account in (%s)" % ",".join("?" * len(groups["pps"])), groups["pps"])}
@@ -665,7 +679,7 @@ path = "{workdir / 'photond.db'}"
         # the pool books the credits a little after it counted the shares
         def pps_booked():
             have = pps_balances()
-            return all(abs(have[a] - pps_expected(a, d, c)) <= 0.0001 * pps_expected(a, d, c) + 5 for a, (d, c) in rows.items())
+            return all(pps_ok(a, have[a]) for a in rows)
         try:
             self.wait_until(pps_booked, timeout=120, check_interval=1)
         except AssertionError:
@@ -674,8 +688,9 @@ path = "{workdir / 'photond.db'}"
         for a, (d, c) in rows.items():
             expected = pps_expected(a, d, c)
             have = pps_balances()[a]
-            worst = max(worst, abs(have - expected) / max(expected, 1))
-            assert abs(have - expected) <= 0.0001 * expected + 5, f"{a}: PPS balance {have}, expected {expected:.0f}"
+            if pps_range(a)[0] == pps_range(a)[1]:
+                worst = max(worst, abs(have - expected) / max(expected, 1))
+            assert pps_ok(a, have), f"{a}: PPS balance {have}, expected {pps_range(a)}"
         per_share = sum(pps_expected(a, d, c) for a, (d, c) in rows.items()) / shares
         self.log_bench("[photonpool pps] credit per share", f"{per_share:.0f} lep (share difficulty / network difficulty x subsidy x 0.98, at most a whole block); the {len(rows)} balances agree with the formula, largest deviation {worst:.2e}")
         paid = self.wait_payout(db, groups["pps"], burner, pool_wallet)
