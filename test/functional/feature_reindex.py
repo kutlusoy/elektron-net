@@ -34,8 +34,8 @@ class ReindexTest(BitcoinTestFramework):
 
     # Check that blocks can be processed out of order
     def out_of_order(self):
-        # The previous test created 12 blocks
-        assert_equal(self.nodes[0].getblockcount(), 12)
+        # The previous test created 6 blocks
+        assert_equal(self.nodes[0].getblockcount(), 6)
         self.stop_nodes()
 
         # In this test environment, blocks will always be in order (since
@@ -76,7 +76,7 @@ class ReindexTest(BitcoinTestFramework):
             self.start_nodes(extra_args)
 
         # All blocks should be accepted and processed.
-        assert_equal(self.nodes[0].getblockcount(), 12)
+        assert_equal(self.nodes[0].getblockcount(), 6)
 
     def continue_reindex_after_shutdown(self):
         node = self.nodes[0]
@@ -98,10 +98,10 @@ class ReindexTest(BitcoinTestFramework):
         node.stop_node()
 
     def run_test(self):
+        # -reindex-chainstate is not tested: it is refused with the mandatory pruning of this chain
+        # ("Prune mode is incompatible with -reindex-chainstate. Use full -reindex instead.").
         self.reindex(False)
-        self.reindex(True)
         self.reindex(False)
-        self.reindex(True)
 
         self.out_of_order()
         self.continue_reindex_after_shutdown()

@@ -87,7 +87,12 @@ class GetAttestationBatchTest(BitcoinTestFramework):
         altered = att[:-2] + ("%02x" % (int(att[-2:], 16) ^ 1))
         cand["coinbase_hex"] = cand["coinbase_hex"].replace(att, altered, 1)
         assert cand["coinbase_hex"] != bt["candidates"][0]["coinbase_hex"]
-        block = self.assemble(bt, cand)
+        # The test framework repairs the attestation of a block it solves; this block must keep the wrong one.
+        hook, CBlock.attest_hook = CBlock.attest_hook, None
+        try:
+            block = self.assemble(bt, cand)
+        finally:
+            CBlock.attest_hook = hook
         tip = validator.getbestblockhash()
         assert_equal(validator.submitblock(block.serialize().hex()), "bad-utxo-attestation")
         assert builder.submitblock(block.serialize().hex()) in ("bad-utxo-attestation", "duplicate-invalid")

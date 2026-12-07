@@ -323,15 +323,12 @@ class BIP68Test(BitcoinTestFramework):
         # diagram above).
         # This would cause tx2 to be added back to the mempool, which in turn causes
         # tx3 to be removed.
+        # The blocks of the node carry the UTXO attestation, which a block built by the test on a side chain
+        # cannot get; the node mines them: tip-1 is invalidated, two empty blocks follow tip-2.
+        self.nodes[0].invalidateblock(self.nodes[0].getbestblockhash())
         for i in range(2):
-            block = create_block(tmpl=tmpl, ntime=cur_time)
-            block.solve()
-            tip = block.hash_int
-            assert_equal(None if i == 1 else 'inconclusive', self.nodes[0].submitblock(block.serialize().hex()))
-            tmpl = self.nodes[0].getblocktemplate(NORMAL_GBT_REQUEST_PARAMS)
-            tmpl['previousblockhash'] = '%x' % tip
-            tmpl['transactions'] = []
-            cur_time += 1
+            self.generateblock(self.nodes[0], output=self.wallet.get_address(), transactions=[], sync_fun=self.no_op)
+        cur_time += 2
 
         mempool = self.nodes[0].getrawmempool()
         assert tx3.txid_hex not in mempool
