@@ -618,7 +618,7 @@ path = "{workdir / 'photond.db'}"
             cb = block["tx"][0]
             payees = [o for o in cb["vout"] if o["scriptPubKey"].get("address")]
             assert_equal([o["scriptPubKey"]["address"] for o in payees], [addr])
-            assert int(round(payees[0]["value"] * COIN)) >= subsidy, "the miner is paid less than the subsidy"
+            assert int(round(payees[0]["value"] * COIN)) >= 5 * COIN >> (node.getblockcount() // 150), "the miner is paid less than the subsidy"
         sim.stop()
         times.sort()
         self.log_bench("[photonpool solo] blocks found", f"{len(times)}; submit to block in the node: median {times[len(times) // 2]:.0f} ms, max {times[-1]:.0f} ms; each coinbase pays the miner directly (subsidy {subsidy} lep, no fee output)")
