@@ -1,6 +1,6 @@
 # Benchmark Results: Pool Load with Mixed Normal and PQ-sized Transactions
 
-Status: one section per pool. All three pools are measured: `ppool` (PPLNS), `photonpool` (solo, PPLNS, PPS) and `pool` (solo).
+Status: one section per pool, and a complete re-run of all three pools with three transaction mixes and 100 to 1,000 miners (December 7, 2026). All three pools are measured: `ppool` (PPLNS), `photonpool` (solo, PPLNS, PPS) and `pool` (solo).
 
 | Pool | Modes | Repository | Measured commit | Status |
 | --- | --- | --- | --- | --- |
@@ -400,6 +400,121 @@ The signatures of this chain are still normal ones, so the test makes the pool h
 How it works: the pool takes the answer of the wallet (it counts the real inputs, so no weight model is needed). A payout the wallet refuses for its weight is split into two groups of about the same total, each is sent on its own, recursively. An account that alone needs more coins than fit stays pending and the coins are merged at once. Above `PAYOUT_CONSOLIDATE_ABOVE_COINS` (`ppool`) or `payout.consolidate_above_coins` (`photonpool`), default 200, the smallest coins are merged with `sendall` and exactly these inputs, 100 at a time, halved while the node says the transaction is too big, at most 3 transactions per payout cycle.
 
 With post-quantum signatures the same code splits at 48 inputs: a payout of 500 coins from 100 coinbase outputs needs 3 transactions, or one merge into larger coins beforehand and then one small payout. This is calculated from the weight of a PQ input; the wallet cannot sign post-quantum inputs yet, so it is not measured. The standard weight limit stays at 400,000 WU (decision of the maintainer: transactions without post-quantum signatures continue next to the PQ ones, so it is not urgent).
+
+## Complete re-run against the validated node (December 7, 2026): three pools, three transaction mixes, 100 to 1,000 miners
+
+All three pools were run again against the node after the reindex fix and the miner test fixes, with every pool in its production path: `getattestationbatch` for `pool` and the solo mode of `photonpool`, one shared template per block for `ppool` and for the PPLNS and PPS modes of `photonpool`. The comparison without batching or sharing is not measured here any more (see the earlier sections for it).
+
+- Node: `elektron-net`, branch `DOAPQ`, commit `491a849`. No consensus code was changed for these runs: the test builds every block through the pool and the node validates it with its normal rules (UTXO attestation, weight, signatures). Every run mined and accepted its blocks, and every payout was checked against the chain.
+- Pools: `ppool` `64b35cf`, `pool` `f016e7e`, `photonpool` `d4bb809`.
+- Test: `test/functional/mining_pool_pq_mixed_load.py` with `MIX=normal|mixed|pq`, `MINERS=100|300|1000`, `PQ_TXS` of each kind (300, 600, 1,000). Mempool of "normal" runs: only P2WPKH payments, "PQ only": only PQ-sized payments (7.9 KB witness), "normal and PQ": the same number of both.
+- 27 runs, all passed. Per run: every miner finds a block through the pool (at 1,000 miners `BLOCKS=300` of them for `ppool`, because every block credits every miner of the PPLNS window), the node accepts it, rewards mature, and the payout is compared with the ledger and the miner wallets (`ppool`: all batches, `photonpool`: PPLNS and PPS, solo: the coinbase pays the miner directly).
+- Setup as above: one container with 4 cores, regtest, node, pool, simulated miners and test client on the same cores.
+
+### Job distribution and stale work at a new block
+
+New job = time from the block in the node until the last of the miners holds the job built on it. Stale work = the share of a 60 second block interval in which a miner still works on the old job (probe shares, one per miner and second). Duplicates are the shares the pool rejected as duplicate.
+
+| Pool / mode | Transactions | Miners | Template of the node | New job at all miners (max of 3 blocks) | Stale work per block | Duplicates | Pool CPU, 3 blocks | Pool peak memory |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| ppool | normal only (300 normal) | 100 | 9 ms, 0.15 MB, 124,500 WU | 459 ms | 0.05 % | 0 | 0.3 s | 152 MB |
+| ppool | normal only (600 normal) | 300 | 28 ms, 0.29 MB, 249,000 WU | 450 ms | 0.09 % | 0 | 0.7 s | 173 MB |
+| ppool | normal only (1000 normal) | 1000 | 39 ms, 0.49 MB, 415,000 WU | 737 ms | 0.26 % | 0 | 1.7 s | 237 MB |
+| ppool | normal and PQ (300 + 300 PQ) | 100 | 70 ms, 5.16 MB, 2,736,900 WU | 404 ms | 0.19 % | 0 | 0.7 s | 211 MB |
+| ppool | normal and PQ (600 + 600 PQ) | 300 | 124 ms, 7.47 MB, 3,984,732 WU | 438 ms | 0.25 % | 0 | 0.9 s | 309 MB |
+| ppool | normal and PQ (1000 + 1000 PQ) | 1000 | 155 ms, 7.35 MB, 3,985,280 WU | 2443 ms | 0.73 % | 0 | 5.6 s | 521 MB |
+| ppool | PQ only (300 PQ) | 100 | 66 ms, 5.02 MB, 2,612,400 WU | 439 ms | 0.11 % | 0 | 0.6 s | 226 MB |
+| ppool | PQ only (600 PQ) | 300 | 99 ms, 7.66 MB, 3,988,264 WU | 672 ms | 0.22 % | 0 | 1.0 s | 303 MB |
+| ppool | PQ only (1000 PQ) | 1000 | 92 ms, 7.66 MB, 3,988,264 WU | 1028 ms | 0.44 % | 0 | 3.1 s | 422 MB |
+| pool | normal only (300 normal) | 100 | 14 ms, 0.15 MB, 124,500 WU | 493 ms | 0.04 % | 0 | 0.3 s | 170 MB |
+| pool | normal only (600 normal) | 300 | 33 ms, 0.29 MB, 249,000 WU | 471 ms | 0.12 % | 0 | 0.7 s | 234 MB |
+| pool | normal only (1000 normal) | 1000 | 31 ms, 0.49 MB, 415,000 WU | 1175 ms | 0.35 % | 0 | 2.8 s | 396 MB |
+| pool | normal and PQ (300 + 300 PQ) | 100 | 73 ms, 5.16 MB, 2,736,900 WU | 501 ms | 0.09 % | 0 | 0.4 s | 280 MB |
+| pool | normal and PQ (600 + 600 PQ) | 300 | 104 ms, 7.47 MB, 3,984,732 WU | 835 ms | 0.27 % | 0 | 1.4 s | 392 MB |
+| pool | normal and PQ (1000 + 1000 PQ) | 1000 | 135 ms, 7.35 MB, 3,985,280 WU | 1933 ms | 0.67 % | 0 | 5.1 s | 628 MB |
+| pool | PQ only (300 PQ) | 100 | 68 ms, 5.02 MB, 2,612,400 WU | 402 ms | 0.11 % | 0 | 0.4 s | 299 MB |
+| pool | PQ only (600 PQ) | 300 | 92 ms, 7.66 MB, 3,988,264 WU | 522 ms | 0.22 % | 0 | 1.1 s | 399 MB |
+| pool | PQ only (1000 PQ) | 1000 | 96 ms, 7.66 MB, 3,988,264 WU | 1514 ms | 0.77 % | 0 | 4.1 s | 935 MB |
+| photonpool solo | normal only (300 normal) | 100 | 13 ms, 0.15 MB, 124,500 WU | 155 ms | 0.09 % | 0 | 0.0 s | 15 MB |
+| photonpool pplns | normal only (300 normal) | 100 | 13 ms, 0.15 MB, 124,500 WU | 119 ms | 0.01 % | 0 | 0.0 s | 16 MB |
+| photonpool pps | normal only (300 normal) | 100 | 13 ms, 0.15 MB, 124,500 WU | 115 ms | 0.01 % | 0 | 0.0 s | 17 MB |
+| photonpool solo | normal only (600 normal) | 300 | 22 ms, 0.29 MB, 249,000 WU | 234 ms | 0.18 % | 0 | 0.1 s | 23 MB |
+| photonpool pplns | normal only (600 normal) | 300 | 22 ms, 0.29 MB, 249,000 WU | 190 ms | 0.01 % | 0 | 0.1 s | 24 MB |
+| photonpool pps | normal only (600 normal) | 300 | 22 ms, 0.29 MB, 249,000 WU | 156 ms | 0.00 % | 0 | 0.1 s | 26 MB |
+| photonpool solo | normal only (1000 normal) | 1000 | 32 ms, 0.49 MB, 415,000 WU | 620 ms | 0.70 % | 0 | 0.3 s | 46 MB |
+| photonpool pplns | normal only (1000 normal) | 1000 | 32 ms, 0.49 MB, 415,000 WU | 266 ms | 0.01 % | 0 | 0.2 s | 51 MB |
+| photonpool pps | normal only (1000 normal) | 1000 | 32 ms, 0.49 MB, 415,000 WU | 241 ms | 0.01 % | 0 | 0.2 s | 51 MB |
+| photonpool solo | normal and PQ (300 + 300 PQ) | 100 | 77 ms, 5.16 MB, 2,736,900 WU | 865 ms | 0.83 % | 0 | 0.5 s | 110 MB |
+| photonpool pplns | normal and PQ (300 + 300 PQ) | 100 | 77 ms, 5.16 MB, 2,736,900 WU | 442 ms | 0.01 % | 0 | 0.4 s | 128 MB |
+| photonpool pps | normal and PQ (300 + 300 PQ) | 100 | 77 ms, 5.16 MB, 2,736,900 WU | 326 ms | 0.00 % | 0 | 0.3 s | 130 MB |
+| photonpool solo | normal and PQ (600 + 600 PQ) | 300 | 102 ms, 7.47 MB, 3,984,732 WU | 1029 ms | 1.02 % | 0 | 0.7 s | 197 MB |
+| photonpool pplns | normal and PQ (600 + 600 PQ) | 300 | 102 ms, 7.47 MB, 3,984,732 WU | 712 ms | 0.01 % | 0 | 0.6 s | 206 MB |
+| photonpool pps | normal and PQ (600 + 600 PQ) | 300 | 102 ms, 7.47 MB, 3,984,732 WU | 647 ms | 0.01 % | 0 | 0.5 s | 206 MB |
+| photonpool solo | normal and PQ (1000 + 1000 PQ) | 1000 | 122 ms, 7.35 MB, 3,985,280 WU | 1857 ms | 2.26 % | 0 | 1.1 s | 183 MB |
+| photonpool pplns | normal and PQ (1000 + 1000 PQ) | 1000 | 122 ms, 7.35 MB, 3,985,280 WU | 732 ms | 0.02 % | 0 | 0.6 s | 203 MB |
+| photonpool pps | normal and PQ (1000 + 1000 PQ) | 1000 | 122 ms, 7.35 MB, 3,985,280 WU | 780 ms | 0.01 % | 0 | 0.7 s | 216 MB |
+| photonpool solo | PQ only (300 PQ) | 100 | 67 ms, 5.02 MB, 2,612,400 WU | 677 ms | 0.54 % | 0 | 0.5 s | 95 MB |
+| photonpool pplns | PQ only (300 PQ) | 100 | 67 ms, 5.02 MB, 2,612,400 WU | 395 ms | 0.00 % | 0 | 0.3 s | 111 MB |
+| photonpool pps | PQ only (300 PQ) | 100 | 67 ms, 5.02 MB, 2,612,400 WU | 571 ms | 0.00 % | 0 | 0.5 s | 115 MB |
+| photonpool solo | PQ only (600 PQ) | 300 | 100 ms, 7.66 MB, 3,988,264 WU | 1153 ms | 1.11 % | 0 | 0.7 s | 183 MB |
+| photonpool pplns | PQ only (600 PQ) | 300 | 100 ms, 7.66 MB, 3,988,264 WU | 635 ms | 0.00 % | 0 | 0.6 s | 199 MB |
+| photonpool pps | PQ only (600 PQ) | 300 | 100 ms, 7.66 MB, 3,988,264 WU | 769 ms | 0.00 % | 0 | 0.7 s | 199 MB |
+| photonpool solo | PQ only (1000 PQ) | 1000 | 97 ms, 7.66 MB, 3,988,264 WU | 2162 ms | 2.35 % | 0 | 1.3 s | 210 MB |
+| photonpool pplns | PQ only (1000 PQ) | 1000 | 97 ms, 7.66 MB, 3,988,264 WU | 678 ms | 0.01 % | 0 | 0.7 s | 234 MB |
+| photonpool pps | PQ only (1000 PQ) | 1000 | 97 ms, 7.66 MB, 3,988,264 WU | 696 ms | 0.01 % | 0 | 0.7 s | 234 MB |
+
+Reading:
+
+- Duplicate shares: none in any of the runs.
+- `photonpool` in PPLNS and PPS mode has the least stale work (at most 0.02 %), in every mix and with 1,000 miners, because all miners share one template.
+- Solo mode (one coinbase per miner, so one template per miner) costs the most: up to 2.35 % stale work and 2.2 s until all 1,000 miners hold the new job. The node builds 1,000 templates for a block of 4,000,000 WU, which dominates. `pool` (also solo) has 0.77 % and 1.9 s at 1,000 miners with a full block; `ppool` (one template) 0.73 %.
+- With a full PQ block (about 7.5 MB of JSON per template) the node needs 66 to 155 ms for a template and the pools hold between 200 and 930 MB of memory at 1,000 miners.
+- Payout of `ppool`: the pool pays what has matured when its scheduler runs, so the payout comes in several transactions (4 to 21 in these runs), all below 147,000 WU (limit 400,000). With 1,000 miners every one finding a block (500,500 ledger rows) the payout ledger needed more than 25 minutes to confirm; this is an extreme case, in operation one block credits the miners of one window.
+
+### Hungry miners: a share every few milliseconds
+
+A fast ASIC uses up a job quickly and sends many shares. The simulated miners send a share every 10 to 250 ms each, starting when all miners are connected and hold a job (`PROBE_MS`, `ROUNDS=5`). The rate is the total of all miners: about 3,700 shares per second for the TypeScript pools (`ppool`, `pool`) and 7,700 to 8,500 per second for `photonpool`. Mix: normal and PQ transactions. The shares are too weak to be blocks, so the test measures what share handling costs.
+
+| Pool / mode | Miners | Share every | Shares per second | Shares stale | Stale work per block | Duplicates | New job at all miners (max of 5 blocks) | Pool CPU, 5 blocks | Pool peak memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ppool | 100 | 25 ms | 3808 | 17.95 % | 0.16 % | 0 | 720 ms | 2.8 s | 306 MB |
+| ppool | 300 | 80 ms | 3648 | 9.59 % | 0.37 % | 0 | 4910 ms | 12.5 s | 372 MB |
+| ppool | 1000 | 250 ms | 3933 | 7.90 % | 3.99 % | 0 | 49431 ms | 160.5 s | 723 MB |
+| pool | 100 | 25 ms | 3714 | 13.73 % | 0.15 % | 0 | 826 ms | 3.8 s | 353 MB |
+| pool | 300 | 80 ms | 3554 | 15.05 % | 0.29 % | 0 | 2084 ms | 6.7 s | 621 MB |
+| pool | 1000 | 250 ms | 3963 | 14.06 % | 13.40 % | 0 | 86573 ms | 298.6 s | 931 MB |
+| photonpool solo | 100 | 10 ms | 7922 | 48.91 % | 0.62 % | 0 | 859 ms | 1.1 s | 122 MB |
+| photonpool pplns | 100 | 10 ms | 7732 | 1.14 % | 0.01 % | 0 | 424 ms | 0.8 s | 132 MB |
+| photonpool pps | 100 | 10 ms | 7665 | 1.18 % | 0.01 % | 0 | 484 ms | 1.1 s | 134 MB |
+| photonpool solo | 300 | 30 ms | 8184 | 53.84 % | 0.91 % | 0 | 1142 ms | 1.7 s | 203 MB |
+| photonpool pplns | 300 | 30 ms | 7921 | 1.73 % | 0.02 % | 0 | 799 ms | 1.4 s | 223 MB |
+| photonpool pps | 300 | 30 ms | 7935 | 1.02 % | 0.01 % | 0 | 829 ms | 1.6 s | 241 MB |
+| photonpool solo | 1000 | 100 ms | 8508 | 70.50 % | 2.18 % | 0 | 2292 ms | 3.2 s | 222 MB |
+| photonpool pplns | 1000 | 100 ms | 8088 | 2.38 % | 0.03 % | 0 | 838 ms | 1.8 s | 244 MB |
+| photonpool pps | 1000 | 100 ms | 8445 | 1.71 % | 0.02 % | 0 | 852 ms | 1.6 s | 244 MB |
+
+Reading:
+
+- No duplicate share in any run.
+- `photonpool` keeps up at 8,500 shares per second with 1,000 miners: PPLNS and PPS 0.02 to 0.03 % stale work and about 0.85 s until all miners hold the new job. Solo mode is the weakest again (2.18 %, 2.3 s).
+- `ppool` and `pool` are fine up to 300 miners at about 3,700 shares per second (stale work 0.16 to 0.37 %), but not with 1,000 hungry miners: the new job takes 49 s (`ppool`) and 87 s (`pool`) to reach all miners, stale work is 4.0 % and 13.4 %, and the pool process uses 160 s and 299 s of CPU for 5 blocks. Share handling and job distribution compete for the one thread of the TypeScript pools. At about 8,000 shares per second with only 100 miners (a share every 10 ms each) `ppool` needed 80 s for the new job of the first block and the run did not finish; `pool` did not finish either. This is the open optimization for `ppool` and `pool`: handle the new job before the shares of the old one, and spread share validation over worker threads.
+- Real ASICs send far fewer shares than this because the pool raises the share difficulty (vardiff) until a miner sends one share every few seconds. The rates above are the upper limit of what a pool can take, not what one pool has to take in operation.
+
+### Several inputs: payout of more coins than one transaction takes
+
+`test/functional/mining_pool_payout_weight.py`: the pool wallet holds 3,360 coins of 0.01 and owes 40 miners 24 coins in total, which needs about 2,400 inputs, more than one standard transaction takes (about 1,470 inputs with normal signatures, 48 with PQ signatures).
+
+| Pool | Transactions | Inputs and outputs | Weight | Result |
+| --- | ---: | --- | ---: | --- |
+| `ppool` | 2 (20 miners each) | 1,202 inputs, 21 outputs each | 328,386 and 328,387 WU | every miner paid once, ledger, chain and wallets agree; consolidation merged 800 coins in 1 transaction (958 coins to 158) |
+| `photonpool` | 2 (20 miners each) | 1,201 inputs, 21 outputs each | 328,116 and 328,113 WU | every miner paid once, ledger, chain and wallets agree; consolidation merged 800 coins in 1 transaction (960 coins to 161) |
+
+Both transactions of each pool are standard (limit 400,000 WU). With the 8 KB witness of a PQ signature the same payout needs about 48 inputs per transaction; the split and the consolidation are the same code path, only the limit that triggers them differs.
+
+### What was found and fixed during these runs
+
+- `pool` and `ppool`: a pool with hundreds of miners and no shared template asked the node for hundreds of templates at once, the node refused part of them with HTTP 503, and the miners stayed without a job. The pools now keep at most `TEMPLATE_RPC_CONCURRENCY` (8) calls in flight and ask again on 503.
+- Test fixes, no pool problem: payouts of `ppool` in several batches, the PPS balance with shares of different difficulty and across a halving of the regtest subsidy (every 150 blocks), the solo subsidy check across a halving, waiting for all payout items.
 
 ## Limits of these results
 
