@@ -381,6 +381,26 @@ getblocktemplate with the mixed mempool: 125 ms, 6.74 MB of JSON, 3315 transacti
 pool solo peak memory over the money run: 420 MB
 ```
 
+## Payout that needs more coins than one transaction takes (`ppool` and `photonpool`)
+
+Repositories: [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool) (`00e9b39`) and [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) (`888879d`), branch `DOAPQ`. `pool` (solo) pays no one. Test: `test/functional/pool_payout_weight.py` (`PPOOL_DIR=...`, or `POOL=photonpool PHOTON_DIR=...`).
+
+The node refuses a transaction above the standard weight of 400,000 WU: about 1,470 inputs with normal signatures, 48 with post-quantum signatures (about 8,060 WU per input). A pool wallet that holds coinbase outputs of 5 coins needs 100 inputs for 500 coins. Before this change both pools sent every payout in one transaction: the node refused it, the pool kept the rows pending and tried the same payout again in every cycle.
+
+The signatures of this chain are still normal ones, so the test makes the pool hit the same limit at its normal size: the pool wallet holds 3,360 coins of 0.01, 40 miners are owed 24 coins in total (about 2,400 inputs).
+
+| | `ppool` | `photonpool` |
+| --- | --- | --- |
+| payout | 2 transactions, 20 miners and 12 coins each | 2 transactions, 20 miners and 12 coins each |
+| size of each transaction | 328,382 and 328,389 WU, 1,202 inputs, 21 outputs | 328,118 and 328,119 WU, 1,201 inputs, 21 outputs |
+| every miner paid exactly once | yes, 40 x 0.6 coins | yes, 40 x 0.6 coins |
+| ledger, transactions, miner wallets | agree | agree |
+| consolidation (above 300 coins, batch 800) | 1 transaction merged 800 coins: 958 coins, now 158 | 1 transaction merged 800 coins: 960 coins, now 161 |
+
+How it works: the pool takes the answer of the wallet (it counts the real inputs, so no weight model is needed). A payout the wallet refuses for its weight is split into two groups of about the same total, each is sent on its own, recursively. An account that alone needs more coins than fit stays pending and the coins are merged at once. Above `PAYOUT_CONSOLIDATE_ABOVE_COINS` (`ppool`) or `payout.consolidate_above_coins` (`photonpool`), default 200, the smallest coins are merged with `sendall` and exactly these inputs, 100 at a time, halved while the node says the transaction is too big, at most 3 transactions per payout cycle.
+
+With post-quantum signatures the same code splits at 48 inputs: a payout of 500 coins from 100 coinbase outputs needs 3 transactions, or one merge into larger coins beforehand and then one small payout. This is calculated from the weight of a PQ input; the wallet cannot sign post-quantum inputs yet, so it is not measured.
+
 ## Limits of these results
 
 - Regtest, one machine. No network latency and no real ASIC hardware. The simulated miners send no work; shares carry random nonces. Block propagation between several nodes is not part of this test.
