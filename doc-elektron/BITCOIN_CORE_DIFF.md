@@ -470,7 +470,7 @@ Legend: **●** = functional change · **○** = branding/docs only · **＋** =
 #### `src/test/miner_tests.cpp` ●
 
 - `CreateNewBlock_validity`: adds UTXO attestation to rebuilt coinbase; re-mines PoW.
-- Known limitation: `CreateNewBlock_validity` still fails. It builds invalid mempool states on purpose (orphan transaction, double-spend pair) and shifts median time and tip height by hand, all with Bitcoin's 10-minute timing. In Elektron Net the UTXO attestation runs before the block validity check, so the orphan and double-spend cases abort in `UpdateCoins` instead of throwing, and the BIP68 case at the end rejects the shifted chain. This affects the test only. The block assembler is unchanged and mines valid blocks. Every other unit test suite passes.
+- The suite runs on regtest with `-teststartsubsidy=50` instead of mainnet rules: with the minimum difficulty rule of mainnet the blocks would have to be ground at the genesis difficulty. All blocks take the time of the template, `submitSolution` gets the coinbase with the attestation and without the witness reserved value, the sigops case expects a template without the oversized chunk, the BIP68 case expects `bad-txns-nonfinal` (BIP68 is active from height 1), and the orphan and double-spend cases expect no template. Behind the last point is a guard in `ComputeBlockUTXOAttestationHash` (`src/validation.cpp`): a missing input now gives no hash instead of aborting the node in `UpdateCoins`. Valid blocks compute the same hash as before, so no consensus rule changed. All unit tests pass.
 
 #### `src/test/peerman_tests.cpp` ●
 

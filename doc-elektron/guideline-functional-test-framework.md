@@ -73,7 +73,7 @@ Removed because the test cannot exist on this chain: `feature_remove_pruned_file
 - `elektron-cli -netinfo` refused every Elektron Net node, because it compared the version with Bitcoin's 0.21; the messages "Fee rates larger than ... 1BTC/kvB" named the wrong unit.
 - Testnet and Testnet4 carried Bitcoin's size estimates (245 GB, 31 GB) and warned about disk space; both now assume 1 GB.
 - **Fixed.** Reindexing (`-test=reindex_after_failure_noninteractive_yes`, block index removed) aborted with `Assertion this->CanFlushToDisk() failed` (`FlushStateToDisk`) when an automatic snapshot file was present: `MaybeActivateAutomaticSnapshot` discarded the old chainstate while the import thread was still running. The activation now waits until block files are indexed and no import is running. Verified with 10 repeated runs (no abort) and the full functional runner (428 passed, 21 skipped, 0 failed).
-- **Open.** The unit test `miner_tests/CreateNewBlock_validity` fails (the only one of 789): it builds blocks with the time of the median time past and the template bits of the current time, which differ under the minimum difficulty rule of this chain, and the path through `BlockTemplate::submitSolution` takes a coinbase without the attestation. The parts that follow in this test were never reached.
+- **Fixed.** The unit test `miner_tests/CreateNewBlock_validity` now runs on regtest with `-teststartsubsidy=50`; see `BITCOIN_CORE_DIFF.md`. It exposed an `assert` in the legacy path of `ComputeBlockUTXOAttestationHash` for a mempool entry with a missing input; the function now returns no hash and the miner returns no template, as before for other failures. All 784 unit tests and 428 functional tests pass.
 
 ## 5. Checklist
 
