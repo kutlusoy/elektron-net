@@ -69,9 +69,13 @@ def netstat(typ='tcp'):
     To get pid of all network process running on system, you must run this script
     as superuser
     '''
-    with open('/proc/net/'+typ,'r') as f:
-        content = f.readlines()
-        content.pop(0)
+    try:
+        with open('/proc/net/'+typ,'r') as f:
+            content = f.readlines()
+            content.pop(0)
+    except FileNotFoundError:
+        # A kernel without IPv6 (a container, for example) has no /proc/net/tcp6: nothing is bound there.
+        return []
     result = []
     for line in content:
         line_array = _remove_empty(line.split(' '))     # Split lines and remove empty spaces.

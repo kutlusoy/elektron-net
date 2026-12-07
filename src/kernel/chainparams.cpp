@@ -307,8 +307,9 @@ public:
         pchMessageStart[3] = 0x07;
         nDefaultPort = 18333;
         nPruneAfterHeight = 300; // matches MandatoryPruneDepth above -- pruning starts at the first checkpoint, same principle as mainnet
-        m_assumed_blockchain_size = 245;
-        m_assumed_chain_state_size = 19;
+        // Mandatory pruning keeps about 300 blocks on this network: a few megabytes, not Bitcoin's testnet3 figures.
+        m_assumed_blockchain_size = 1;
+        m_assumed_chain_state_size = 1;
 
         genesis = CreateGenesisBlock(1781164421, 7265942, 0x1d7fffff, 1, 5 * COIN);
         consensus.hashGenesisBlock = genesis.GetHash();
@@ -400,8 +401,9 @@ public:
         pchMessageStart[3] = 0x28;
         nDefaultPort = 48333;
         nPruneAfterHeight = 300; // matches MandatoryPruneDepth above -- see CTestNetParams
-        m_assumed_blockchain_size = 31;
-        m_assumed_chain_state_size = 2;
+        // Mandatory pruning keeps about 300 blocks on this network: a few megabytes, not Bitcoin's testnet4 figures.
+        m_assumed_blockchain_size = 1;
+        m_assumed_chain_state_size = 1;
 
         const char* testnet4_genesis_msg = "03/May/2024 000000000000000000001ebd58c244970b3aa9d783bb001011fbe8ea8e98e00e";
         const CScript testnet4_genesis_script = CScript() << "000000000000000000000000000000000000000000000000000000000000000000"_hex << OP_CHECKSIG;

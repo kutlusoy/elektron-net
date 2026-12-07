@@ -69,7 +69,9 @@ std::optional<ConfigError> InitConfig(ArgsManager& args, SettingsAbortFn setting
         // neither file yet) gets the new elektron.conf name and template written.
         const fs::path default_conf_filename = GetDefaultConfFilename(base_path);
         const fs::path base_config_path = base_path / default_conf_filename;
-        if (!fs::exists(base_config_path)) {
+        // Only for the default configuration file of the datadir: not with -noconf (whoever disables the
+        // configuration file does not want one written), and not when -conf names another file.
+        if (!args.IsArgNegated("-conf") && orig_config_path.lexically_normal() == base_config_path.lexically_normal() && !fs::exists(base_config_path)) {
             std::ofstream conf_file(fs::PathToString(base_config_path));
             if (conf_file.is_open()) {
                 conf_file << "# ============================================\n"
