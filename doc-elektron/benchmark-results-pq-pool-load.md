@@ -1,11 +1,11 @@
 # Benchmark Results: Pool Load with Mixed Normal and PQ-sized Transactions
 
-Status: one section per pool. `ppool` (PPLNS) is measured; `photonpool` (solo, PPLNS, PPS) and `pool` (solo) follow in their own sections of this file.
+Status: one section per pool. `ppool` (PPLNS) and `photonpool` (solo, PPLNS, PPS) are measured; `pool` (solo) follows in its own section of this file.
 
 | Pool | Modes | Repository | Measured commit | Status |
 | --- | --- | --- | --- | --- |
 | `ppool` | PPLNS | [kutlusoy/elektron-net-ppool](https://github.com/kutlusoy/elektron-net-ppool) | `10ac98f` (runs A, B), `e871c34` (run C) | measured |
-| `photonpool` | solo, PPLNS, PPS | [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) | | in progress |
+| `photonpool` | solo, PPLNS, PPS | [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool) | `27b8aea` (and the commit before it) | measured |
 | `pool` | solo | [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-net-pool) | | not yet |
 
 Node and tests: [kutlusoy/elektron-net](https://github.com/kutlusoy/elektron-net), branch `DOAPQ`, test `test/functional/pool_pq_mixed_load.py`. The simulated miners: `test/load/stratum-sim.js` in `elektron-net-ppool`.
@@ -186,7 +186,122 @@ About half of the remaining delay at 500 ms is the polling. At 100 ms the rest i
 
 ## Pool `photonpool` (solo, PPLNS, PPS)
 
-Repository: [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool). In progress: the three modes are measured on their own ports (`[[stratum.ports]]`), see below when finished.
+Repository: [kutlusoy/elektron-net-photonpool](https://github.com/kutlusoy/elektron-net-photonpool), branch `DOAPQ`. Measured before the solo change at the commit before `27b8aea`, after at `27b8aea` (solo candidates from one batch call). Release build (`cargo build --release`), `[[stratum.ports]]` for solo, PPLNS and PPS, 99 simulated miners on each port in turn, the same mempool of 6,000 mixed transactions as above. Test: `POOL=photonpool PHOTON_DIR=... PPOOL_DIR=... PQ_TXS=3000 MINERS=99 ROUNDS=6 python3 test/functional/pool_pq_mixed_load.py`.
+
+### Job distribution at a new block, 99 miners, full PQ blocks
+
+| | solo before | solo after | PPLNS | PPS |
+| --- | --- | --- | --- | --- |
+| calls to the node per block | 322 to 329 | 8 | 6 to 7 | 5 to 7 |
+| all miners hold the new job after | 25.0 to 25.9 s (median 14 s) | 0.86 to 0.92 s | 0.40 to 0.49 s | 0.42 to 0.57 s |
+| stale work per miner and block | 13.5 s (22.6 %) | 0.56 s (0.93 %) | 0.00 s | 0.00 s |
+| repeated work (duplicate source) | 0 of 5,084 jobs | 0 of 651 | 0 of 669 | 0 of 680 |
+| pool CPU for 6 blocks | 39.4 s | 0.9 s | 0.7 s | 0.8 s |
+| node CPU for 6 blocks | 183.3 s | 4.7 s | 3.6 s | 3.8 s |
+| pool peak memory | 4,572 MB | 159 MB | 171 MB | 210 MB |
+
+Why solo was expensive: every solo account has its own coinbase, so its own attestation. The pool asked the node for one `getblocktemplate` (7 MB of JSON) per account and block and then validated each candidate with a complete block proposal (7.6 MB, about 0.75 s of node time with a full block), one account after the other, and every candidate held its own copy of the 3,300 transactions. The change builds the accounts together with `getattestationbatch` (one call per 500 accounts, 62 to 65 ms at the node), shares one copy of the transactions, compares the locally rebuilt coinbase with the node's and lets the node validate `spot_check` candidates per call. Solo is now in the range of the pool modes; the remaining 0.9 s are the batch with 99 coinbases, their local rebuild and the 99 jobs.
+
+### Money of the three modes (33 miners per mode)
+
+Every share of a miner is a block on regtest: the pool never sets the share difficulty below 1e-9, the regtest network difficulty is 4.7e-10. The checks therefore run with blocks.
+
+| Mode | What was checked | Result |
+| --- | --- | --- |
+| solo | 33 miners each find a block | every coinbase pays exactly the miner's address (one payout output, no fee output, at least the subsidy); the ledger holds 33 solo blocks; node has the block 21 ms (median), 140 ms (max) after the share |
+| PPS | 66 shares from 33 miners | credit per share 131,535 lep = share difficulty / network difficulty x subsidy x 0.98; all 33 balances agree with the formula (deviation 2.8e-6); one payout transaction (4,529 WU, 34 outputs); transaction, ledger and miner wallets agree |
+| PPLNS | 66 blocks by 33 miners | for each block the credits equal the window split, calculated again independently (largest deviation 1 lep, from the order of floating point sums in the pool); after 101 blocks one payout transaction (14,554 WU, 38 inputs, 34 outputs, 2,041,875,980 lep); transaction, ledger and wallets agree |
+
+The first block of the PPLNS part holds no transactions: the solo and PPS blocks before it had taken the 6,000 payments, so the reward is the bare subsidy. Fees in the reward are covered by the solo blocks (the first one holds 3,315 transactions).
+
+Payout transactions here are small because regtest coinbases are spent with normal signatures. A PPLNS payout from 38 coinbase outputs with PQ signatures would be about 300,000 WU, close to the limit of 400,000 WU per standard transaction (see the `ppool` section).
+
+### Raw results, before the solo change (solo and PPLNS lines of the first run)
+
+```
+[photonpool solo] 99 miners connected and got a job: 22.0 s, 216 template calls to the node
+[photonpool solo] new block 1: 329 template calls to the node, all 99 miners hold the new job after 25902 ms (median 14751 ms)
+[photonpool solo] new block 2: 324 template calls to the node, all 99 miners hold the new job after 25567 ms (median 14898 ms)
+[photonpool solo] new block 3: 322 template calls to the node, all 99 miners hold the new job after 25383 ms (median 14255 ms)
+[photonpool solo] new block 4: 324 template calls to the node, all 99 miners hold the new job after 24972 ms (median 14085 ms)
+[photonpool solo] new block 5: 328 template calls to the node, all 99 miners hold the new job after 25305 ms (median 14279 ms)
+[photonpool solo] new block 6: 322 template calls to the node, all 99 miners hold the new job after 24852 ms (median 14091 ms)
+[photonpool solo] probe shares during the 6 blocks: 13096 shares, 8040 stale, 0 duplicate, answers {"Low difficulty share": 5056, "Stale share": 8040}
+[photonpool solo] stale work per miner and block: 13.54 s (of a 60 s block interval: 22.56 %)
+[photonpool solo] jobs that repeat earlier work of the same miner: 0 of 5084
+[photonpool solo] CPU for the 6 blocks: pool 39.4 s, node 183.3 s
+[photonpool solo] pool peak memory: 4572 MB
+[photonpool pplns] 99 miners connected and got a job: 1.0 s, 9 template calls to the node
+[photonpool pplns] new block 1: 8 template calls to the node, all 99 miners hold the new job after 346 ms (median 345 ms)
+[photonpool pplns] new block 2: 12 template calls to the node, all 99 miners hold the new job after 515 ms (median 513 ms)
+[photonpool pplns] new block 3: 13 template calls to the node, all 99 miners hold the new job after 597 ms (median 596 ms)
+[photonpool pplns] new block 4: 13 template calls to the node, all 99 miners hold the new job after 780 ms (median 779 ms)
+[photonpool pplns] new block 5: 11 template calls to the node, all 99 miners hold the new job after 527 ms (median 526 ms)
+[photonpool pplns] new block 6: 14 template calls to the node, all 99 miners hold the new job after 612 ms (median 611 ms)
+[photonpool pplns] probe shares during the 6 blocks: 471 shares, 0 stale, 0 duplicate, answers {"Low difficulty share": 471}
+[photonpool pplns] stale work per miner and block: 0.00 s (of a 60 s block interval: 0.00 %)
+[photonpool pplns] jobs that repeat earlier work of the same miner: 0 of 664
+[photonpool pplns] CPU for the 6 blocks: pool 1.2 s, node 7.1 s
+[photonpool pplns] pool peak memory: 4758 MB
+```
+
+### Raw results, after the solo change
+
+```
+pool address: rbe1q4qmce0e6z8xt33zmj47dfx4srtt6v68rkd6ayu
+PQ-sized payment: 8708 WU
+mixed mempool: 6000 transactions (3000 normal, 3000 PQ-sized), 6.84 MB, accepted 55 tx/s
+relay of the mixed mempool: 336.2 s
+getblocktemplate with the mixed mempool: 122 ms, 6.74 MB of JSON, 3315 transactions, 3988020 WU
+pool wallet before the run: 10.00000000 ELEK spendable
+[photonpool solo] 99 miners connected and got a job: 1.5 s, 12 template calls to the node
+[photonpool solo] new block 1: 8 template calls to the node, all 99 miners hold the new job after 915 ms (median 914 ms)
+[photonpool solo] new block 2: 8 template calls to the node, all 99 miners hold the new job after 898 ms (median 896 ms)
+[photonpool solo] new block 3: 8 template calls to the node, all 99 miners hold the new job after 899 ms (median 898 ms)
+[photonpool solo] new block 4: 8 template calls to the node, all 99 miners hold the new job after 904 ms (median 902 ms)
+[photonpool solo] new block 5: 8 template calls to the node, all 99 miners hold the new job after 859 ms (median 858 ms)
+[photonpool solo] new block 6: 8 template calls to the node, all 99 miners hold the new job after 897 ms (median 895 ms)
+[photonpool solo] probe shares during the 6 blocks: 629 shares, 331 stale, 0 duplicate, answers {"Low difficulty share": 298, "Stale share": 331}
+[photonpool solo] stale work per miner and block: 0.56 s (of a 60 s block interval: 0.93 %)
+[photonpool solo] jobs that repeat earlier work of the same miner: 0 of 651
+[photonpool solo] CPU for the 6 blocks: pool 0.9 s, node 4.7 s
+[photonpool solo] pool peak memory: 159 MB
+[photonpool pplns] 99 miners connected and got a job: 1.0 s, 0 template calls to the node
+[photonpool pplns] new block 1: 6 template calls to the node, all 99 miners hold the new job after 403 ms (median 402 ms)
+[photonpool pplns] new block 2: 6 template calls to the node, all 99 miners hold the new job after 457 ms (median 455 ms)
+[photonpool pplns] new block 3: 6 template calls to the node, all 99 miners hold the new job after 398 ms (median 396 ms)
+[photonpool pplns] new block 4: 7 template calls to the node, all 99 miners hold the new job after 432 ms (median 431 ms)
+[photonpool pplns] new block 5: 6 template calls to the node, all 99 miners hold the new job after 485 ms (median 483 ms)
+[photonpool pplns] new block 6: 6 template calls to the node, all 99 miners hold the new job after 472 ms (median 470 ms)
+[photonpool pplns] probe shares during the 6 blocks: 383 shares, 1 stale, 0 duplicate, answers {"Low difficulty share": 382, "Stale share": 1}
+[photonpool pplns] stale work per miner and block: 0.00 s (of a 60 s block interval: 0.00 %)
+[photonpool pplns] jobs that repeat earlier work of the same miner: 0 of 669
+[photonpool pplns] CPU for the 6 blocks: pool 0.7 s, node 3.6 s
+[photonpool pplns] pool peak memory: 171 MB
+[photonpool pps] 99 miners connected and got a job: 1.0 s, 2 template calls to the node
+[photonpool pps] new block 1: 5 template calls to the node, all 99 miners hold the new job after 431 ms (median 429 ms)
+[photonpool pps] new block 2: 7 template calls to the node, all 99 miners hold the new job after 422 ms (median 420 ms)
+[photonpool pps] new block 3: 6 template calls to the node, all 99 miners hold the new job after 512 ms (median 510 ms)
+[photonpool pps] new block 4: 6 template calls to the node, all 99 miners hold the new job after 570 ms (median 569 ms)
+[photonpool pps] new block 5: 6 template calls to the node, all 99 miners hold the new job after 447 ms (median 446 ms)
+[photonpool pps] new block 6: 6 template calls to the node, all 99 miners hold the new job after 448 ms (median 447 ms)
+[photonpool pps] probe shares during the 6 blocks: 406 shares, 1 stale, 0 duplicate, answers {"Low difficulty share": 405, "Stale share": 1}
+[photonpool pps] stale work per miner and block: 0.00 s (of a 60 s block interval: 0.00 %)
+[photonpool pps] jobs that repeat earlier work of the same miner: 0 of 680
+[photonpool pps] CPU for the 6 blocks: pool 0.8 s, node 3.8 s
+[photonpool pps] pool peak memory: 210 MB
+network difficulty on regtest: 4.657e-10
+[photonpool solo] blocks found: 33; submit to block in the node: median 21 ms, max 140 ms; each coinbase pays the miner directly (subsidy 125000000 lep, no fee output)
+[photonpool pps] shares: 66 valid shares from 33 miners (each was also a block, which goes to the pool treasury)
+[photonpool pps] credit per share: 131535 lep (share difficulty / network difficulty x subsidy x 0.98, at most a whole block); the 33 balances agree with the formula, largest deviation 2.77e-06
+payout transaction: 4529 WU, 1 inputs, 34 outputs
+[photonpool pps] payout: 33 miners, 5261400 lep in one transaction; transaction, ledger and wallets agree
+[photonpool pplns] first block: 0 transactions, reward 31250000 lep, node has it 21 ms after the share
+[photonpool pplns] blocks: 66 blocks by 33 miners; for every block the credits equal the window split of the shares, calculated again independently (largest deviation 1 lep, from the order of floating point sums)
+payout transaction: 14554 WU, 38 inputs, 34 outputs
+[photonpool pplns] payout: 33 miners, 2041875980 lep after maturity; transaction, ledger and wallets agree
+photonpool peak memory over the money run: 213 MB
+```
 
 ## Pool `pool` (solo)
 
@@ -197,3 +312,4 @@ Repository: [kutlusoy/elektron-net-pool](https://github.com/kutlusoy/elektron-ne
 - Regtest, one machine. No network latency and no real ASIC hardware. The simulated miners send no work; shares carry random nonces. Block propagation between several nodes is not part of this test.
 - The PQ-sized payments carry a standard P2WSH witness of the size of a PQ spend, not a PQ signature. The cost of verifying real signatures is in `guideline-pq-benchmarks.md`.
 - Each pool section lists the pools covered so far; the others are marked as not yet measured.
+- Both pools are measured with 99 to 100 simulated miners that send no work. A real farm sends many more shares and has real links; the numbers show the cost of the pool and node side per block change.

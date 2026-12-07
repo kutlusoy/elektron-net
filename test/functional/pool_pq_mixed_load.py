@@ -512,7 +512,7 @@ path = "{workdir / 'photond.db'}"
     def ledger(self, workdir):
         return sqlite3.connect(str(workdir / "photond.db"), timeout=30)
 
-    def wait_payout(self, db, accounts, burner, miners_wallet):
+    def wait_payout(self, db, accounts, burner, pool_wallet):
         """Waits for the payout of all accounts, mines it and returns {account: leptons} that the transaction paid."""
         node = self.nodes[0]
         q = ",".join("?" * len(accounts))
@@ -520,10 +520,10 @@ path = "{workdir / 'photond.db'}"
         txids = [r[0] for r in db.execute(f"select distinct p.txid from payouts p join payout_items i on i.payout_id = p.id where p.status = 'broadcast' and p.txid is not null and i.account in ({q})", accounts)]
         mempool = node.getrawmempool()
         self.generateblock(node, output=burner, transactions=[t for t in txids if t in mempool], sync_fun=self.no_op)
-        tip = node.getbestblockhash()
         paid = {}
         for txid in txids:
-            raw = node.getrawtransaction(txid, True, tip)
+            # a block found by a miner meanwhile may already hold the payout: read it from the pool wallet
+            raw = pool_wallet.gettransaction(txid, True, True)["decoded"]
             assert raw["weight"] <= 400_000, "payout is not standard"
             self.log_bench("payout transaction", f"{raw['weight']} WU, {len(raw['vin'])} inputs, {len(raw['vout'])} outputs")
             for o in raw["vout"]:
@@ -624,7 +624,7 @@ path = "{workdir / 'photond.db'}"
             assert abs(have - expected) <= 0.0001 * expected + 5, f"{a}: PPS balance {have}, expected {expected:.0f}"
         per_share = sum(min(d * value, net * c) for d, c in rows.values()) / shares
         self.log_bench("[photonpool pps] credit per share", f"{per_share:.0f} lep (share difficulty / network difficulty x subsidy x 0.98, at most a whole block); the {len(rows)} balances agree with the formula, largest deviation {worst:.2e}")
-        paid = self.wait_payout(db, groups["pps"], burner, miners_wallet)
+        paid = self.wait_payout(db, groups["pps"], burner, pool_wallet)
         for a in groups["pps"]:
             assert_equal(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)), paid[a])
             assert_equal(db.execute("select paid from balance where account = ?", (a,)).fetchone()[0], paid[a])
@@ -662,7 +662,7 @@ path = "{workdir / 'photond.db'}"
         self.log_bench("[photonpool pplns] blocks", f"{blocks} blocks by {len(groups['pplns'])} miners; for every block the credits equal the window split of the shares, calculated again independently (largest deviation {max_dev} lep, from the order of floating point sums)")
         for _ in range(101):
             self.generateblock(node, output=burner, transactions=[], sync_fun=self.no_op)
-        paid = self.wait_payout(db, list(expected_total), burner, miners_wallet)
+        paid = self.wait_payout(db, list(expected_total), burner, pool_wallet)
         for a, v in expected_total.items():
             assert_equal(paid[a], v)
             assert_equal(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)), v)
@@ -676,6 +676,8 @@ path = "{workdir / 'photond.db'}"
         # The chain must also be beyond the attestation fix height (110 on regtest).
         for _ in range(4):
             self.generateblock(self.nodes[0], output=pool_addresses[0], transactions=[], sync_fun=self.no_op)
+        for _ in range(101):
+            self.generateblock(self.nodes[0], output=burner, transactions=[], sync_fun=self.no_op)
         while self.nodes[0].getblockcount() < 215:
             self.generateblock(self.nodes[0], output=burner, transactions=[], sync_fun=self.no_op)
         self.log_bench("pool wallet before the run", f"{pool_wallet.getbalance()} ELEK spendable")
