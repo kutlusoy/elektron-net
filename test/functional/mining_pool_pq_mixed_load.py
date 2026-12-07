@@ -408,7 +408,10 @@ path = "{workdir / 'photond.db'}"
         self.wait_until(lambda: len(sim.first) == n, timeout=300, check_interval=0.5)
         start_height = node.getblockcount()
         durations, sizes, txcounts, node_ms = [], [], [], []
-        for k in range(n):
+        # BLOCKS limits the miners that find a block (default: all). Every block of the PPLNS window credits every
+        # miner of the window, so n miners finding n blocks make n * n ledger rows to pay.
+        nb = min(n, int(os.environ.get("BLOCKS", n)))
+        for k in range(nb):
             for attempt in range(40):
                 with sim.lock:
                     seen = len(sim.events)
@@ -439,7 +442,7 @@ path = "{workdir / 'photond.db'}"
             self.wait_until(lambda: sim.clients_on(swap_words(tip)) == n, timeout=120, check_interval=0.2)
         durations.sort()
         node_ms.sort()
-        self.log_bench(f"{n} blocks found through the pool", f"answer to the miner: median {durations[n // 2]} ms; block accepted by the node: median {node_ms[n // 2]:.0f} ms, max {node_ms[-1]:.0f} ms")
+        self.log_bench(f"{nb} blocks found through the pool", f"answer to the miner: median {durations[nb // 2]} ms; block accepted by the node: median {node_ms[nb // 2]:.0f} ms, max {node_ms[-1]:.0f} ms")
         self.log_bench("transactions in those blocks", f"first {txcounts[0]} ({sizes[0]} WU), total {sum(txcounts)}, mempool left {node.getmempoolinfo()['size']}")
         assert txcounts[0] > min(100, int(os.environ.get("PQ_TXS", "300")) // 2)
         sim.stop()
@@ -489,7 +492,7 @@ path = "{workdir / 'photond.db'}"
                 addr = o["scriptPubKey"].get("address")
                 if addr in ledger:
                     on_chain[addr] = on_chain.get(addr, 0) + int(round(o["value"] * COIN))
-        assert_equal(len(ledger), n)
+        assert_equal(len(ledger), nb)
         assert_equal(on_chain, ledger)
         assert_equal(sum(ledger.values()), total_lep)
         received = sum(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)) for a in miner_addresses)
