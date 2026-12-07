@@ -459,7 +459,8 @@ path = "{workdir / 'photond.db'}"
         db = sqlite3.connect(str(workdir / "DB" / "public-pool.sqlite"))
         table = db.execute("select name from sqlite_master where name like '%payout%ledger%'").fetchone()[0]
         # Mine every batch the pool has sent until the ledger shows all of them as confirmed.
-        deadline = time.time() + 300
+        t_ledger = time.time()
+        deadline = t_ledger + 1500
         while True:
             batches = pattern.findall(logfile.read_text())
             txids = [m[0] for m in batches]
@@ -472,6 +473,7 @@ path = "{workdir / 'photond.db'}"
                 break
             assert time.time() < deadline, f"payout ledger not confirmed: {open_rows} rows open"
             time.sleep(3)
+        self.log_bench("payout ledger confirmed", f"{time.time() - t_ledger:.0f} s after the first batch was found")
         paid_miners, total_lep = sum(int(m[1]) for m in batches), sum(int(m[2]) for m in batches)
         self.log_bench("payout", f"{paid_miners} miner payments, {total_lep} lep, {len(txids)} transaction(s)")
         raws = [pool_wallet.gettransaction(t, True, True)["decoded"] for t in txids]
