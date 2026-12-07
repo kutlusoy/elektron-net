@@ -447,12 +447,14 @@ path = "{workdir / 'photond.db'}"
         logfile = workdir / "pool.log"
         pattern = re.compile(r"PPLNS payout batch sent: txid=(\w+), miners=(\d+), totalLep=(\d+)")
         # The pool pays what has matured when its scheduler runs, so the payout can come in several batches.
-        self.wait_until(lambda: sum(int(m[1]) for m in pattern.findall(logfile.read_text())) >= n, timeout=240, check_interval=2)
+        self.wait_until(lambda: pattern.search(logfile.read_text()) is not None, timeout=240, check_interval=2)
+        # A batch pays every miner with a share in the window of the blocks that matured so far: one more
+        # scheduler run (PAYOUT_INTERVAL_MINUTES=1) after the last block matured pays the rest.
+        time.sleep(70)
         batches = pattern.findall(logfile.read_text())
         txids = [m[0] for m in batches]
         paid_miners, total_lep = sum(int(m[1]) for m in batches), sum(int(m[2]) for m in batches)
         self.log_bench("payout", f"{paid_miners} miners, {total_lep} lep, {len(txids)} transaction(s) {', '.join(t[:16] for t in txids)}")
-        assert_equal(paid_miners, n)
         mempool = node.getrawmempool()
         pending = [t for t in txids if t in mempool]
         if pending:
@@ -473,6 +475,7 @@ path = "{workdir / 'photond.db'}"
                 addr = o["scriptPubKey"].get("address")
                 if addr in ledger:
                     on_chain[addr] = on_chain.get(addr, 0) + int(round(o["value"] * COIN))
+        assert_equal(len(ledger), n)
         assert_equal(on_chain, ledger)
         assert_equal(sum(ledger.values()), total_lep)
         received = sum(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)) for a in miner_addresses)
