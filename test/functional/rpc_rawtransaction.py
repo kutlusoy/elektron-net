@@ -66,10 +66,13 @@ class multidict(dict):
 
 
 class RawTransactionsTest(BitcoinTestFramework):
+    # No node has -txindex: it cannot be combined with the mandatory pruning of this chain.
+    HAS_TXINDEX = False
+
     def set_test_params(self):
         self.num_nodes = 3
         self.extra_args = [
-            ["-txindex"],
+            [],
             [],
             ["-fastprune", "-prune=1"],
         ]
@@ -102,9 +105,9 @@ class RawTransactionsTest(BitcoinTestFramework):
         )
 
         for n in [0, 2]:
-            self.log.info(f"Test getrawtransaction {'with' if n == 0 else 'without'} -txindex")
+            self.log.info(f"Test getrawtransaction {'with' if self.HAS_TXINDEX and n == 0 else 'without'} -txindex")
 
-            if n == 0:
+            if self.HAS_TXINDEX and n == 0:
                 sync_txindex(self, self.nodes[n])
                 # With -txindex.
                 # 1. valid parameters - only supply txid
@@ -143,12 +146,12 @@ class RawTransactionsTest(BitcoinTestFramework):
         tx = self.wallet.send_self_transfer(from_node=self.nodes[2])['txid']
         block1, block2 = self.generate(self.nodes[2], 2)
         for n in [0, 2]:
-            self.log.info(f"Test getrawtransaction {'with' if n == 0 else 'without'} -txindex, with blockhash")
+            self.log.info(f"Test getrawtransaction {'with' if self.HAS_TXINDEX and n == 0 else 'without'} -txindex, with blockhash")
             # We should be able to get the raw transaction by providing the correct block
             gottx = self.nodes[n].getrawtransaction(txid=tx, verbose=True, blockhash=block1)
             assert_equal(gottx['txid'], tx)
             assert_equal(gottx['in_active_chain'], True)
-            if n == 0:
+            if self.HAS_TXINDEX and n == 0:
                 self.log.info("Test getrawtransaction with -txindex, without blockhash: 'in_active_chain' should be absent")
                 for v in [1,2]:
                     gottx = self.nodes[n].getrawtransaction(txid=tx, verbosity=v)
@@ -211,7 +214,7 @@ class RawTransactionsTest(BitcoinTestFramework):
         ]
         # node 0 & 2 with verbosity 1 & 2
         for n, v in product([0, 2], [1, 2]):
-            self.log.info(f"Test getrawtransaction_verbosity {v} {'with' if n == 0 else 'without'} -txindex, with blockhash")
+            self.log.info(f"Test getrawtransaction_verbosity {v} {'with' if self.HAS_TXINDEX and n == 0 else 'without'} -txindex, with blockhash")
             gottx = self.nodes[n].getrawtransaction(txid=tx, verbosity=v, blockhash=block1)
             missing_fields = set(fields).difference(gottx.keys())
             if missing_fields:
@@ -236,7 +239,8 @@ class RawTransactionsTest(BitcoinTestFramework):
                     raise AssertionError(f"fields {', '.join(missing_fields)} are not in transaction")
 
         # check verbosity 2 without blockhash but with txindex
-        assert 'fee' in self.nodes[0].getrawtransaction(txid=tx, verbosity=2)
+        if self.HAS_TXINDEX:
+            assert 'fee' in self.nodes[0].getrawtransaction(txid=tx, verbosity=2)
         # check that coinbase has no fee or does not throw any errors for verbosity 2
         coin_base = self.nodes[1].getblock(block1)['tx'][0]
         gottx = self.nodes[1].getrawtransaction(txid=coin_base, verbosity=2, blockhash=block1)

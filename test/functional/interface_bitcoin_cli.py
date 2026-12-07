@@ -34,7 +34,7 @@ WALLET_NOT_LOADED = 'Requested wallet does not exist or is not loaded'
 WALLET_NOT_SPECIFIED = (
     "Multiple wallets are loaded. Please select which wallet to use by requesting the RPC "
     "through the /wallet/<walletname> URI path. Or for the CLI, specify the \"-rpcwallet=<walletname>\" "
-    "option before the command (run \"bitcoin-cli -h\" for help or \"bitcoin-cli listwallets\" to see "
+    "option before the command (run \"elektron-cli -h\" for help or \"elektron-cli listwallets\" to see "
     "which wallets are currently loaded)."
 )
 
@@ -75,6 +75,7 @@ def cli_get_info_string_to_dict(cli_get_info_string):
 
 class TestBitcoinCli(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.setup_clean_chain = True
         self.num_nodes = 1
         self.uses_wallet = None
@@ -92,7 +93,7 @@ class TestBitcoinCli(BitcoinTestFramework):
         self.log.info("Test -netinfo local services are moved to header if details are requested")
         det = self.nodes[0].cli('-netinfo', '1').send_cli().splitlines()
         self.log.debug(f"Test -netinfo 1 header output: {det[0]}")
-        assert re.match(rf"^{re.escape(self.config['environment']['CLIENT_NAME'])} client.+services nwl2?$", det[0])
+        assert re.match(rf"^{re.escape(self.config['environment']['CLIENT_NAME'])} client.+services n?wl2?$", det[0])
         assert not any(line.startswith("Local services:") for line in det)
 
     def test_echojson_positional_equals(self):
@@ -460,7 +461,7 @@ class TestBitcoinCli(BitcoinTestFramework):
             self.log.info("Test bitcoin-cli -ipcconnect triggers error if not built with IPC support")
             args = [self.binary_paths.bitcoincli, "-ipcconnect=unix", "-getinfo"]
             result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            assert_equal(result.stdout, "error: bitcoin-cli was not built with IPC support\n")
+            assert_equal(result.stdout, "error: elektron-cli was not built with IPC support\n")
             assert_equal(result.stderr, None)
             assert_equal(result.returncode, 1)
 

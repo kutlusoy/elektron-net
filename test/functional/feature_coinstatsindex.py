@@ -39,6 +39,7 @@ from test_framework.wallet import (
 
 class CoinStatsIndexTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.setup_clean_chain = True
         self.num_nodes = 2
         self.extra_args = [
@@ -234,12 +235,8 @@ class CoinStatsIndexTest(BitcoinTestFramework):
         res11 = index_node.gettxoutsetinfo('muhash')
         assert_equal(res11, res10)
 
-        self.log.info("Test that the index works with -reindex-chainstate")
-
-        self.restart_node(1, extra_args=["-coinstatsindex", "-reindex-chainstate"])
-        self.sync_index_node()
-        res12 = index_node.gettxoutsetinfo('muhash')
-        assert_equal(res12, res10)
+        # -reindex-chainstate is not tested: it needs the block files of all blocks, and this chain keeps
+        # only the blocks of the mandatory pruning window ("Prune mode is incompatible with -reindex-chainstate").
 
         self.log.info("Test obtaining info for a non-existent block hash")
         assert_raises_rpc_error(-5, "Block not found", index_node.gettxoutsetinfo, hash_type="none", hash_or_height="ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", use_index=True)

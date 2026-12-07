@@ -127,7 +127,7 @@ def encode_segwit_address(hrp, witver, witprog):
 class TestFrameworkScript(unittest.TestCase):
     def test_segwit_encode_decode(self):
         def test_python_bech32(addr):
-            hrp = addr[:4]
+            hrp = addr[:3]
             self.assertEqual(hrp, "rbe")
             (witver, witprog) = decode_segwit_address(hrp, addr)
             self.assertEqual(encode_segwit_address(hrp, witver, witprog), addr)

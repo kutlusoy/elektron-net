@@ -69,15 +69,17 @@ def is_legacy_address(node, addr):
 
 def is_same_type(node, tx):
     """Check that all inputs are of the same OutputType"""
-    vins = node.getrawtransaction(tx, True)['vin']
+    # The transactions are wallet transactions: no -txindex needed (it cannot be combined with the mandatory pruning).
+    vins = node.gettransaction(tx, True, True)['decoded']['vin']
     inputs = []
     for vin in vins:
         prev_tx, n = vin['txid'], vin['vout']
         inputs.append(
-            node.getrawtransaction(
+            node.gettransaction(
                 prev_tx,
                 True,
-            )['vout'][n]['scriptPubKey']['address']
+                True,
+            )['decoded']['vout'][n]['scriptPubKey']['address']
         )
     has_legacy = False
     has_p2sh = False
@@ -107,6 +109,7 @@ def generate_payment_values(n, m):
 
 class AddressInputTypeGrouping(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.setup_clean_chain = True
         self.num_nodes = 2
         # whitelist peers to speed up tx relay / mempool sync
@@ -117,7 +120,6 @@ class AddressInputTypeGrouping(BitcoinTestFramework):
             ],
             [
                 "-addresstype=p2sh-segwit",
-                "-txindex",
             ],
         ]
 

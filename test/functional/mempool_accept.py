@@ -50,7 +50,6 @@ from test_framework.util import (
     assert_equal,
     assert_greater_than,
     assert_raises_rpc_error,
-    sync_txindex,
 )
 from test_framework.wallet import MiniWallet
 from test_framework.wallet_util import generate_keypair
@@ -58,9 +57,10 @@ from test_framework.wallet_util import generate_keypair
 
 class MempoolAcceptanceTest(BitcoinTestFramework):
     def set_test_params(self):
+        self.start_subsidy = 50  # written for a subsidy of 50, see -teststartsubsidy
         self.num_nodes = 1
         self.extra_args = [[
-            '-txindex','-permitbaremultisig=0',
+            '-permitbaremultisig=0',
         ]] * self.num_nodes
         self.supports_cli = False
 
@@ -283,8 +283,11 @@ class MempoolAcceptanceTest(BitcoinTestFramework):
 
         self.log.info('A coinbase transaction')
         # Pick the input of the first tx we created, so it has to be a coinbase tx
-        sync_txindex(self, node)
-        raw_tx_coinbase_spent = node.getrawtransaction(txid=node.decoderawtransaction(hexstring=raw_tx_in_block)['vin'][0]['txid'])
+        # No -txindex on this chain (mandatory pruning): find the coinbase in the blocks.
+        coinbase_txid = node.decoderawtransaction(hexstring=raw_tx_in_block)['vin'][0]['txid']
+        raw_tx_coinbase_spent = next(
+            t['hex'] for h in range(1, node.getblockcount() + 1) for t in node.getblock(node.getblockhash(h), 2)['tx'] if t['txid'] == coinbase_txid
+        )
         tx = tx_from_hex(raw_tx_coinbase_spent)
         self.check_mempool_result(
             result_expected=[{'txid': tx.txid_hex, 'allowed': False, 'reject-reason': 'coinbase'}],
