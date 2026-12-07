@@ -446,17 +446,21 @@ path = "{workdir / 'photond.db'}"
         self.log.info("Wait for the payout")
         logfile = workdir / "pool.log"
         pattern = re.compile(r"PPLNS payout batch sent: txid=(\w+), miners=(\d+), totalLep=(\d+)")
-        t0 = time.time()
-        self.wait_until(lambda: pattern.search(logfile.read_text()) is not None, timeout=240, check_interval=2)
-        m = pattern.search(logfile.read_text())
-        txid, paid_miners, total_lep = m.group(1), int(m.group(2)), int(m.group(3))
-        self.log_bench("payout", f"{paid_miners} miners, {total_lep} lep, one transaction {txid[:16]}")
+        # The pool pays what has matured when its scheduler runs, so the payout can come in several batches.
+        self.wait_until(lambda: sum(int(m[1]) for m in pattern.findall(logfile.read_text())) >= n, timeout=240, check_interval=2)
+        batches = pattern.findall(logfile.read_text())
+        txids = [m[0] for m in batches]
+        paid_miners, total_lep = sum(int(m[1]) for m in batches), sum(int(m[2]) for m in batches)
+        self.log_bench("payout", f"{paid_miners} miners, {total_lep} lep, {len(txids)} transaction(s) {', '.join(t[:16] for t in txids)}")
         assert_equal(paid_miners, n)
-        assert txid in node.getrawmempool()
-        self.generateblock(node, output=burner, transactions=[txid], sync_fun=self.no_op)
-        raw = node.getrawtransaction(txid, True, node.getbestblockhash())
-        self.log_bench("payout transaction", f"{raw['weight']} WU, {len(raw['vin'])} inputs, {len(raw['vout'])} outputs")
-        assert raw["weight"] <= 400_000, "payout is not standard"
+        mempool = node.getrawmempool()
+        pending = [t for t in txids if t in mempool]
+        if pending:
+            self.generateblock(node, output=burner, transactions=pending, sync_fun=self.no_op)
+        raws = [pool_wallet.gettransaction(t, True, True)["decoded"] for t in txids]
+        for raw in raws:
+            self.log_bench("payout transaction", f"{raw['weight']} WU, {len(raw['vin'])} inputs, {len(raw['vout'])} outputs")
+            assert raw["weight"] <= 400_000, "payout is not standard"
 
         db = sqlite3.connect(str(workdir / "DB" / "public-pool.sqlite"))
         table = db.execute("select name from sqlite_master where name like '%payout%ledger%'").fetchone()[0]
@@ -464,10 +468,11 @@ path = "{workdir / 'photond.db'}"
         rows = db.execute(f"select minerAddress, sum(amountSats) from \"{table}\" group by minerAddress").fetchall()
         ledger = {a: int(s) for a, s in rows}
         on_chain = {}
-        for o in raw["vout"]:
-            addr = o["scriptPubKey"].get("address")
-            if addr in ledger:
-                on_chain[addr] = int(round(o["value"] * COIN))
+        for raw in raws:
+            for o in raw["vout"]:
+                addr = o["scriptPubKey"].get("address")
+                if addr in ledger:
+                    on_chain[addr] = on_chain.get(addr, 0) + int(round(o["value"] * COIN))
         assert_equal(on_chain, ledger)
         assert_equal(sum(ledger.values()), total_lep)
         received = sum(int(round(miners_wallet.getreceivedbyaddress(a) * COIN)) for a in miner_addresses)
@@ -624,6 +629,14 @@ path = "{workdir / 'photond.db'}"
         self.wait_until(lambda: len(pps_balances()) == len(groups["pps"]), timeout=60, check_interval=1)
         rows = {a: (d, c) for a, d, c in db.execute("select account, sum(diff), sum(cnt) from share_buckets where mode = 2 group by account")}
         assert_equal(sum(c for _, c in rows.values()), shares)
+        # the pool books the credits a little after it counted the shares
+        def pps_booked():
+            have = pps_balances()
+            return all(abs(have[a] - min(d * value, net * c)) <= 0.0001 * min(d * value, net * c) + 5 for a, (d, c) in rows.items())
+        try:
+            self.wait_until(pps_booked, timeout=120, check_interval=1)
+        except AssertionError:
+            pass
         worst = 0
         for a, (d, c) in rows.items():
             expected = min(d * value, net * c)
