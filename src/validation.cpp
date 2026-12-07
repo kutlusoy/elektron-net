@@ -2422,11 +2422,16 @@ std::optional<uint256> ComputeBlockUTXOAttestationHash(const CBlock& block, int 
     CCoinsViewCache view{&base_view};
     CTxUndo undo_dummy;
     for (const auto& tx : block.vtx) {
-        if (const CTransactionRef stripped{StripAttestationOutput(*tx, nHeight)}) {
-            UpdateCoins(*stripped, view, undo_dummy, nHeight);
-        } else {
-            UpdateCoins(*tx, view, undo_dummy, nHeight);
+        const CTransactionRef stripped{StripAttestationOutput(*tx, nHeight)};
+        const CTransaction& cur_tx = stripped ? *stripped : *tx;
+        // UpdateCoins() asserts that every input exists; a template built from an
+        // inconsistent mempool must fail here instead of aborting the node.
+        if (!cur_tx.IsCoinBase()) {
+            for (const CTxIn& txin : cur_tx.vin) {
+                if (view.AccessCoin(txin.prevout).IsSpent()) return std::nullopt;
+            }
         }
+        UpdateCoins(cur_tx, view, undo_dummy, nHeight);
     }
     const auto stats = kernel::ComputeUTXOStats(
         kernel::CoinStatsHashType::HASH_SERIALIZED,

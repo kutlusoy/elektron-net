@@ -209,7 +209,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
                                                             chainparams.GetConsensus(), &m_chainstate.UTXOMuHash());
         if (!hash) {
             LogError("CreateNewBlock(): failed to compute UTXO attestation at height %d — aborting template\n", nHeight);
-            return nullptr;
+            throw std::runtime_error(strprintf("failed to compute UTXO attestation at height %d (a transaction input is missing or already spent)", nHeight));
         }
         CMutableTransaction tx(*pblock->vtx[0]);
         CTxOut out;
