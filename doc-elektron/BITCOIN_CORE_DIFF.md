@@ -65,7 +65,7 @@ This document lists **every deliberate divergence** from upstream Bitcoin Core, 
 
 ### 2.3 Checkpoint snapshot files (every `Consensus::Params::MandatoryPruneDepth` blocks — 197,280 on mainnet)
 
-- Checkpoint interval is now **per-network** (see §2.1): mainnet and testnet4 `197280`, testnet `300`, regtest `100` — so the automatic snapshot cycle below can actually be observed while testing on testnet/regtest, not just after 197,280 blocks. Testnet4 follows the mainnet schedule on purpose, as the rehearsal network for mainnet.
+- Checkpoint interval is now **per-network** (see §2.1): mainnet and testnet4 `197280`, testnet `300`, regtest `100` — so the automatic snapshot cycle below can actually be observed within hours on regtest, not just after 197,280 blocks. Testnet4 follows the mainnet schedule on purpose, as the rehearsal network for mainnet.
 - On-disk `.dat` + `.hash` sidecar written **only** at checkpoint heights (`WriteAutomaticSnapshot`).
 - If `.hash` sidecar write fails, the `.dat` file is **removed** (snapshot unusable without hash).
 - Uses AssumeUTXO serialization; **no** hardcoded `assumeutxo` entries in `chainparams` for automatic snapshots.
