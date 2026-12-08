@@ -433,6 +433,15 @@ Two fix attempts for the deadlock were tried and reverted before landing on the 
 
 The powLimit overflow fix (height-gated `powLimitPostFix`, mainnet activation height 500000, testnet/testnet4/regtest immediately active) landed the same session -- no existing mainnet activation height touched, `ChainParams_MAIN_sanity`/`_TESTNET_sanity`/`_TESTNET4_sanity` now pass. Full detail in `fix-report-powlimit-retarget-overflow.md` and the new `CHANGELOG-Release-v4.0.6.md`.
 
+## 2026-12-08 (testnet4 follows mainnet)
+
+Testnet4 is the rehearsal network for mainnet. Its rules that are already active on mainnet are active from block 1, and its pruning and snapshot parameters are the mainnet ones:
+- Testnet4 `MuhashAttestationActivationHeight`: `250` -> `1`.
+- Testnet4 `IntraBlockAttestationFixActivationHeight`: `260` -> `1`.
+- Testnet4 `MandatoryPruneDepth` and `nPruneAfterHeight`: `300` -> `197280` (checkpoint interval and snapshots as on mainnet).
+- `PowLimitFixActivationHeight` was already `1`. Testnet and regtest keep their short values for fast checkpoint and snapshot tests.
+A testnet4 chain started before this change has blocks that were validated under the old heights and must be restarted from genesis.
+
 ---
 
 ## Deferred (not part of this pass)

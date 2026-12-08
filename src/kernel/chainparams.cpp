@@ -372,10 +372,11 @@ public:
         consensus.nPowTargetTimespan = 2016 * 60; // 1.4 days
         consensus.nPowTargetSpacing = 60;
         consensus.fPowAllowMinDifficultyBlocks = true;
-        // See CTestNetParams::MuhashAttestationActivationHeight / MandatoryPruneDepth above -- same values/caveats apply.
-        consensus.MuhashAttestationActivationHeight = 250;
-        consensus.IntraBlockAttestationFixActivationHeight = 260;
-        consensus.MandatoryPruneDepth = 300;
+        // testnet4 rehearses mainnet: every rule that is already active on mainnet is active from block 1
+        // (like PowLimitFixActivationHeight above), the prune depth below is the mainnet value.
+        consensus.MuhashAttestationActivationHeight = 1;
+        consensus.IntraBlockAttestationFixActivationHeight = 1;
+        consensus.MandatoryPruneDepth = 197280; // mainnet value: checkpoints and snapshots follow the mainnet schedule
         consensus.enforce_BIP94 = true;
         consensus.fPowNoRetargeting = false;
 
@@ -394,8 +395,8 @@ public:
         pchMessageStart[2] = 0x3f;
         pchMessageStart[3] = 0x28;
         nDefaultPort = 48333;
-        nPruneAfterHeight = 300; // matches MandatoryPruneDepth above -- see CTestNetParams
-        m_assumed_blockchain_size = 31;
+        nPruneAfterHeight = 197280; // matches MandatoryPruneDepth above
+        m_assumed_blockchain_size = 10; // ~137-day window at 60s blocks (informational), as mainnet
         m_assumed_chain_state_size = 2;
 
         const char* testnet4_genesis_msg = "03/May/2024 000000000000000000001ebd58c244970b3aa9d783bb001011fbe8ea8e98e00e";
