@@ -23,8 +23,11 @@ Testnet4 is the test network of Elektron Net. New tests, pools, wallets and expl
 | MuHash attestation active from height | 250 | 1 |
 | Intra-block attestation fix from height | 260 | 1 |
 | `enforce_BIP94` | false | true |
-| 60 s block time, minimum difficulty for a block more than 120 s after its predecessor (twice the block time), pruning depth 300 | yes | yes |
+| 60 s block time, minimum difficulty for a block more than 120 s after its predecessor (twice the block time) | yes | yes |
+| Prune depth and checkpoint interval (blocks) | 300 | 197280 (as mainnet) |
 | PQ activation (EIP-0002) | off | off |
+
+Testnet4 follows the mainnet pruning and checkpoint schedule: the first checkpoint and snapshot come after 197,280 blocks (about 137 days), so it is the rehearsal network for mainnet. To watch the checkpoint, snapshot and pruning cycle within hours, use Testnet (`-testnet`, interval 300) or regtest.
 
 The attestation rules that have proven themselves are active on Testnet4 from the first block. The heights that are still to be tested (PQ activation) are set in a later release with lead time. Both networks use the same address prefix `tbe`, so an address does not tell the network; the coins and the chains are separate and nodes of one network do not connect to the other.
 

@@ -381,7 +381,7 @@ public:
         // PQActivationHeight, stay disabled (-1) and are set by a later release with lead time.
         consensus.MuhashAttestationActivationHeight = 1;
         consensus.IntraBlockAttestationFixActivationHeight = 1;
-        consensus.MandatoryPruneDepth = 300;
+        consensus.MandatoryPruneDepth = 197280; // mainnet value: checkpoints and snapshots follow the mainnet schedule
         consensus.enforce_BIP94 = true;
         consensus.fPowNoRetargeting = false;
 
@@ -400,10 +400,9 @@ public:
         pchMessageStart[2] = 0x3f;
         pchMessageStart[3] = 0x28;
         nDefaultPort = 48333;
-        nPruneAfterHeight = 300; // matches MandatoryPruneDepth above -- see CTestNetParams
-        // Mandatory pruning keeps about 300 blocks on this network: a few megabytes, not Bitcoin's testnet4 figures.
-        m_assumed_blockchain_size = 1;
-        m_assumed_chain_state_size = 1;
+        nPruneAfterHeight = 197280; // matches MandatoryPruneDepth above
+        m_assumed_blockchain_size = 10; // ~137-day window at 60s blocks (informational), as mainnet
+        m_assumed_chain_state_size = 2;
 
         const char* testnet4_genesis_msg = "03/May/2024 000000000000000000001ebd58c244970b3aa9d783bb001011fbe8ea8e98e00e";
         const CScript testnet4_genesis_script = CScript() << "000000000000000000000000000000000000000000000000000000000000000000"_hex << OP_CHECKSIG;
