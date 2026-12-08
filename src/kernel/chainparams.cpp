@@ -372,9 +372,10 @@ public:
         consensus.nPowTargetTimespan = 2016 * 60; // 1.4 days
         consensus.nPowTargetSpacing = 60;
         consensus.fPowAllowMinDifficultyBlocks = true;
-        // Attestation heights as on CTestNetParams; the prune depth below is the mainnet value.
-        consensus.MuhashAttestationActivationHeight = 250;
-        consensus.IntraBlockAttestationFixActivationHeight = 260;
+        // testnet4 rehearses mainnet: every rule that is already active on mainnet is active from block 1
+        // (like PowLimitFixActivationHeight above), the prune depth below is the mainnet value.
+        consensus.MuhashAttestationActivationHeight = 1;
+        consensus.IntraBlockAttestationFixActivationHeight = 1;
         consensus.MandatoryPruneDepth = 197280; // mainnet value: checkpoints and snapshots follow the mainnet schedule
         consensus.enforce_BIP94 = true;
         consensus.fPowNoRetargeting = false;
