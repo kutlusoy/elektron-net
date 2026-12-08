@@ -23,7 +23,7 @@ Testnet4 is the test network of Elektron Net. New tests, pools, wallets and expl
 | MuHash attestation active from height | 250 | 1 |
 | Intra-block attestation fix from height | 260 | 1 |
 | `enforce_BIP94` | false | true |
-| 60 s block time, minimum difficulty after 40 min, pruning depth 300 | yes | yes |
+| 60 s block time, minimum difficulty for a block more than 120 s after its predecessor (twice the block time), pruning depth 300 | yes | yes |
 | PQ activation (EIP-0002) | off | off |
 
 The attestation rules that have proven themselves are active on Testnet4 from the first block. The heights that are still to be tested (PQ activation) are set in a later release with lead time. Both networks use the same address prefix `tbe`, so an address does not tell the network; the coins and the chains are separate and nodes of one network do not connect to the other.
@@ -34,7 +34,7 @@ Read from the Bitcoin Wiki and Bitcoin Optech, not from the BIP text itself (the
 
 - The retarget at the end of a period takes its base from the first block of that period, and the first block of a period must not use the minimum difficulty. In Testnet3 a minimum-difficulty block at the end of a period reset the difficulty of the next period and caused block storms.
 - Time warp bound: the timestamp of the first block of a period must be at least the timestamp of the previous block minus 600 seconds.
-- The rule that a block more than 20 minutes after its predecessor may use the minimum difficulty is kept inside a period.
+- The rule that a block more than 20 minutes (twice the 10 minute block time of Bitcoin) after its predecessor may use the minimum difficulty is kept inside a period. Elektron Net has a 60 second block time, so the same rule applies after 120 seconds there (`src/pow.cpp`).
 - New chain: new genesis block, port 48333, own magic bytes, own data directory.
 - A limit that Optech reports: an attack similar to time warp can still lower the difficulty to a sixteenth.
 
