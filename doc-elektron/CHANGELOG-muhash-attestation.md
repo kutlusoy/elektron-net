@@ -457,6 +457,10 @@ testnet4 network when in [testnet4] section`), so the second start with `-testne
 over the same file failed. The template now has a section per network at the end ([main], [testnet4], [regtest]); the three options are in the section of their network. An
 `elektron.conf` that was already written needs the same edit by hand (move the lines below a `[main]` line).
 
+## 2026-12-08 (Testnet4 prune depth and snapshots as on mainnet)
+
+Testnet4 is the rehearsal network for mainnet, so `MandatoryPruneDepth` and `nPruneAfterHeight` are now `197280` there (checkpoint interval and snapshots as on mainnet); the entry of 2026-12-06 above that says 300 is superseded. Testnet and regtest keep their short values for fast checkpoint and snapshot tests. A testnet4 chain started before this change must be restarted from genesis.
+
 ---
 
 ## Deferred (not part of this pass)
