@@ -315,7 +315,7 @@ bool PQEncryptSeed(CWallet& wallet, const CKeyingMaterial& master_key, WalletBat
     return true;
 }
 
-std::vector<PQCoin> PQListUnspent(CWallet& wallet)
+std::vector<PQCoin> PQListUnspent(const CWallet& wallet)
 {
     AssertLockHeld(wallet.cs_wallet);
     std::vector<PQCoin> coins;
@@ -338,6 +338,16 @@ std::vector<PQCoin> PQListUnspent(CWallet& wallet)
     return coins;
 }
 
+bool PQOwnsOutpoint(const CWallet& wallet, const COutPoint& outpoint)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    if (wallet.m_pq.programs.empty()) return false;
+    const CWalletTx* wtx = wallet.GetWalletTx(outpoint.hash);
+    if (!wtx || outpoint.n >= wtx->tx->vout.size()) return false;
+    const auto program = ProgramOf(wtx->tx->vout[outpoint.n].scriptPubKey);
+    return !program.empty() && wallet.m_pq.programs.count(program) > 0;
+}
+
 namespace {
 
 size_t WitnessSize(pq::Suite suite)
@@ -358,7 +368,8 @@ int64_t EstimateVsize(size_t n_in, const std::vector<CTxOut>& outs, pq::Suite su
 } // namespace
 
 util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<CTxDestination, CAmount>>& dests,
-                                  const CFeeRate& feerate, bool subtract_fee_from_first)
+                                  const CFeeRate& feerate, bool subtract_fee_from_first,
+                                  const std::vector<COutPoint>* only_coins, bool commit)
 {
     LOCK(wallet.cs_wallet);
     const auto& consensus = Params().GetConsensus();
@@ -381,6 +392,15 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
 
     auto coins = PQListUnspent(wallet);
     std::sort(coins.begin(), coins.end(), [](const PQCoin& a, const PQCoin& b) { return a.txout.nValue > b.txout.nValue; });
+    if (only_coins) {
+        std::vector<PQCoin> selected;
+        for (const auto& op : *only_coins) {
+            const auto it = std::find_if(coins.begin(), coins.end(), [&](const PQCoin& c) { return c.outpoint == op; });
+            if (it == coins.end()) return util::Error{Untranslated("A selected output is not a spendable PQ coin")};
+            selected.push_back(*it);
+        }
+        coins = std::move(selected);
+    }
 
     const PQDeriver deriver(seed, ChainGenesis());
     const uint32_t change_index = FirstUnusedIndex(wallet);
@@ -409,9 +429,10 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
         fee_nochange = feerate.GetFee(EstimateVsize(chosen.size(), outs, suite));
         if (in_total >= (subtract_fee_from_first ? target : target + fee_nochange)) {
             funded = true;
-            break;
+            if (!only_coins) break;
         }
     }
+    if (only_coins && too_large) return util::Error{Untranslated("Too many PQ inputs selected for one transaction")};
     if (!funded) {
         if (too_large && all_total >= target) return util::Error{Untranslated("Too many PQ inputs for one transaction, send a smaller amount first")};
         return util::Error{Untranslated("Insufficient PQ funds")};
@@ -487,7 +508,7 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
         if (auto r = ExtendTo(wallet, deriver, change_index + 1 + PQ_DEFAULT_LOOKAHEAD); !r) return util::Error{util::ErrorString(r)};
     }
     CTransactionRef tx = MakeTransactionRef(std::move(mtx));
-    wallet.CommitTransaction(tx, {}, /*orderForm=*/{});
+    if (commit) wallet.CommitTransaction(tx, {}, /*orderForm=*/{});
     return PQSendResult{tx, fee, standby};
 }
 

@@ -456,6 +456,69 @@ void TestGUI(interfaces::Node& node)
     TestGUIWatchOnly(node, test);
 }
 
+//! Receive on a PQ address and spend PQ coins selected in coin control, to a normal and to a PQ address.
+void TestGUIPQ(interfaces::Node& node)
+{
+    TestChain100Setup test{ChainType::REGTEST, {.extra_args = {"-testpqactivationheight=10", "-testpqstandbyheight=400"}}};
+    for (int i = 0; i < 5; ++i) {
+        test.CreateAndProcessBlock({}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    }
+    auto wallet_loader = interfaces::MakeWalletLoader(*test.m_node.chain, *Assert(test.m_node.args));
+    test.m_node.wallet_loader = wallet_loader.get();
+    node.setContext(&test.m_node);
+    const std::shared_ptr<CWallet> wallet = SetupDescriptorsWallet(node, test);
+
+    std::unique_ptr<const PlatformStyle> platformStyle(PlatformStyle::instantiate("other"));
+    MiniGUI mini_gui(node, platformStyle.get());
+    mini_gui.initModelForWallet(node, wallet, platformStyle.get());
+    WalletModel& walletModel = *mini_gui.walletModel;
+    SendCoinsDialog& sendCoinsDialog = mini_gui.sendCoinsDialog;
+
+    auto pq1 = walletModel.wallet().getNewPQDestination("pq");
+    QVERIFY(pq1);
+    QVERIFY(std::holds_alternative<WitnessUnknown>(*pq1));
+    auto pq2 = walletModel.wallet().getNewPQDestination("pq2");
+    QVERIFY(pq2);
+    QVERIFY(*pq1 != *pq2);
+
+    walletModel.pollBalanceChanged();
+    // pay a PQ address from the normal coins
+    const Txid fund = SendCoins(*wallet.get(), sendCoinsDialog, *pq1, 10 * COIN, /*rbf=*/false);
+    QVERIFY(!fund.IsNull());
+    CTransactionRef fund_tx = WITH_LOCK(wallet->cs_wallet, return wallet->GetWalletTx(fund)->tx);
+    test.CreateAndProcessBlock({CMutableTransaction(*fund_tx)}, GetScriptForRawPubKey(test.coinbaseKey.GetPubKey()));
+    wallet->SetLastBlockProcessed(WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Height()),
+                                  WITH_LOCK(node.context()->chainman->GetMutex(), return node.context()->chainman->ActiveChain().Tip()->GetBlockHash()));
+    SyncUpWallet(wallet, node);
+
+    // the PQ coin is listed for coin control
+    COutPoint pq_coin;
+    for (const auto& [dest, coins] : walletModel.wallet().listCoins()) {
+        if (dest != *pq1) continue;
+        QCOMPARE(coins.size(), size_t{1});
+        pq_coin = std::get<0>(coins[0]);
+    }
+    QVERIFY(!pq_coin.IsNull());
+
+    // spend it to a normal address
+    sendCoinsDialog.getCoinControl()->UnSelectAll();
+    sendCoinsDialog.getCoinControl()->Select(pq_coin);
+    walletModel.pollBalanceChanged();
+    const Txid spend = SendCoins(*wallet.get(), sendCoinsDialog, PKHash(), 3 * COIN, /*rbf=*/false);
+    QVERIFY(!spend.IsNull());
+    CTransactionRef spend_tx = WITH_LOCK(wallet->cs_wallet, return wallet->GetWalletTx(spend)->tx);
+    QCOMPARE(spend_tx->vin.size(), size_t{1});
+    QVERIFY(spend_tx->vin[0].prevout == pq_coin);
+    QCOMPARE(spend_tx->vin[0].scriptWitness.stack.size(), size_t{3});
+
+    // the normal selection still works and is not mixed with PQ coins
+    sendCoinsDialog.getCoinControl()->UnSelectAll();
+    const Txid plain = SendCoins(*wallet.get(), sendCoinsDialog, *pq2, 1 * COIN, /*rbf=*/false);
+    QVERIFY(!plain.IsNull());
+    CTransactionRef plain_tx = WITH_LOCK(wallet->cs_wallet, return wallet->GetWalletTx(plain)->tx);
+    for (const auto& in : plain_tx->vin) QVERIFY(in.scriptWitness.stack.size() != 3);
+}
+
 } // namespace
 
 void WalletTests::walletTests()
@@ -472,4 +535,5 @@ void WalletTests::walletTests()
     }
 #endif
     TestGUI(m_node);
+    TestGUIPQ(m_node);
 }

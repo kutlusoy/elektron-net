@@ -22,6 +22,11 @@
 #include <QSettings>
 #include <QTextDocument>
 
+namespace {
+//! Combo box data of the post-quantum entry, apart from the OutputType values
+constexpr int PQ_ADDRESS_TYPE = 100;
+} // namespace
+
 ReceiveCoinsDialog::ReceiveCoinsDialog(const PlatformStyle *_platformStyle, QWidget *parent) :
     QDialog(parent, GUIUtil::dialog_flags),
     ui(new Ui::ReceiveCoinsDialog),
@@ -99,6 +104,11 @@ void ReceiveCoinsDialog::setModel(WalletModel *_model)
         if (model->wallet().taprootEnabled()) {
             add_address_type(OutputType::BECH32M, tr("Bech32m (Taproot)"), tr("Bech32m (BIP-350) is an upgrade to Bech32, wallet support is still limited."));
         }
+        if (!model->wallet().privateKeysDisabled()) {
+            const auto index = ui->addressType->count();
+            ui->addressType->addItem(tr("PQ (quantum-safe)"), PQ_ADDRESS_TYPE);
+            ui->addressType->setItemData(index, tr("Post-quantum address (EIP-2). Larger and costs more fees, payments work once the network has activated PQ outputs. Recoverable from the wallet key."), Qt::ToolTipRole);
+        }
 
         // Set the button to be enabled or disabled based on whether the wallet can give out new addresses.
         ui->receiveButton->setEnabled(model->wallet().canGetAddresses());
@@ -151,8 +161,10 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
     QString address;
     QString label = ui->reqLabel->text();
     /* Generate new receiving address */
-    const OutputType address_type = (OutputType)ui->addressType->currentData().toInt();
-    address = model->getAddressTableModel()->addRow(AddressTableModel::Receive, label, "", address_type);
+    const int type_data = ui->addressType->currentData().toInt();
+    const bool pq = type_data == PQ_ADDRESS_TYPE;
+    const OutputType address_type = pq ? OutputType::BECH32 : (OutputType)type_data;
+    address = model->getAddressTableModel()->addRow(AddressTableModel::Receive, label, "", address_type, pq);
 
     switch(model->getAddressTableModel()->getEditStatus())
     {
@@ -177,7 +189,7 @@ void ReceiveCoinsDialog::on_receiveButton_clicked()
         break;
     case AddressTableModel::EditStatus::KEY_GENERATION_FAILURE:
         QMessageBox::critical(this, windowTitle(),
-            tr("Could not generate new %1 address").arg(QString::fromStdString(FormatOutputType(address_type))),
+            tr("Could not generate new %1 address").arg(pq ? tr("PQ") : QString::fromStdString(FormatOutputType(address_type))),
             QMessageBox::Ok, QMessageBox::Ok);
         break;
     // These aren't valid return values for our action

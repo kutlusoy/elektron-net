@@ -99,6 +99,9 @@ public:
     // Get a new address.
     virtual util::Result<CTxDestination> getNewDestination(OutputType type, const std::string& label) = 0;
 
+    //! Get a new post-quantum (EIP-2) receiving address, needs the unlocked wallet.
+    virtual util::Result<CTxDestination> getNewPQDestination(const std::string& label) = 0;
+
     //! Get public key.
     virtual bool getPubKey(const CScript& script, const CKeyID& address, CPubKey& pub_key) = 0;
 

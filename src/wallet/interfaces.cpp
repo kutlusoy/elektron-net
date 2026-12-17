@@ -26,6 +26,7 @@
 #include <wallet/load.h>
 #include <wallet/receive.h>
 #include <wallet/rpc/wallet.h>
+#include <wallet/pq_wallet.h>
 #include <wallet/spend.h>
 #include <wallet/wallet.h>
 
@@ -263,7 +264,30 @@ public:
         std::optional<unsigned int> change_pos) override
     {
         LOCK(m_wallet->cs_wallet);
-        return CreateTransaction(*m_wallet, recipients, change_pos, coin_control, sign);
+        const auto selected = coin_control.ListSelected();
+        const size_t pq_selected = std::count_if(selected.begin(), selected.end(), [&](const COutPoint& op) { return PQOwnsOutpoint(*m_wallet, op); });
+        if (pq_selected == 0) return CreateTransaction(*m_wallet, recipients, change_pos, coin_control, sign);
+        if (pq_selected != selected.size()) return util::Error{Untranslated("Select either PQ coins or normal coins, not both")};
+        std::vector<std::pair<CTxDestination, CAmount>> dests;
+        for (const auto& r : recipients) {
+            dests.emplace_back(r.dest, r.nAmount);
+        }
+        const bool subtract = recipients.size() == 1 && recipients[0].fSubtractFeeFromAmount;
+        if (recipients.size() > 1 && std::any_of(recipients.begin(), recipients.end(), [](const CRecipient& r) { return r.fSubtractFeeFromAmount; })) {
+            return util::Error{Untranslated("Subtracting the fee works with a single recipient when spending PQ coins")};
+        }
+        FeeCalculation fee_calc;
+        const CFeeRate rate = GetMinimumFeeRate(*m_wallet, coin_control, &fee_calc);
+        auto built = PQSend(*m_wallet, dests, rate, subtract, &selected, /*commit=*/false);
+        if (!built) return util::Error{util::ErrorString(built)};
+        std::optional<unsigned int> change;
+        if (built->tx->vout.size() > recipients.size()) change = built->tx->vout.size() - 1;
+        return CreatedTransactionResult(built->tx, built->fee, change, fee_calc);
+    }
+    util::Result<CTxDestination> getNewPQDestination(const std::string& label) override
+    {
+        LOCK(m_wallet->cs_wallet);
+        return PQGetNewDestination(*m_wallet, label);
     }
     void commitTransaction(CTransactionRef tx,
         WalletValueMap value_map,
@@ -399,7 +423,12 @@ public:
         LOCK(m_wallet->cs_wallet);
         CAmount total_amount = 0;
         // Fetch selected coins total amount
-        if (coin_control.HasSelected()) {
+        const auto selected = coin_control.ListSelected();
+        if (std::any_of(selected.begin(), selected.end(), [&](const COutPoint& op) { return PQOwnsOutpoint(*m_wallet, op); })) {
+            for (const auto& op : selected) {
+                if (const CWalletTx* wtx = m_wallet->GetWalletTx(op.hash); wtx && op.n < wtx->tx->vout.size()) total_amount += wtx->tx->vout[op.n].nValue;
+            }
+        } else if (coin_control.HasSelected()) {
             FastRandomContext rng{};
             CoinSelectionParams params(rng);
             // Note: for now, swallow any error.

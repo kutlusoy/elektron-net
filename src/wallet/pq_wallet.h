@@ -90,7 +90,10 @@ struct PQCoin {
     int depth;
 };
 
-std::vector<PQCoin> PQListUnspent(CWallet& wallet);
+std::vector<PQCoin> PQListUnspent(const CWallet& wallet);
+
+/** True if the output pays to a program of this wallet. */
+bool PQOwnsOutpoint(const CWallet& wallet, const COutPoint& outpoint);
 
 struct PQSendResult {
     CTransactionRef tx;
@@ -100,7 +103,8 @@ struct PQSendResult {
 
 /** Builds, signs, verifies and commits a transaction paying `dests` from PQ coins. Change goes to a new PQ address. */
 util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<CTxDestination, CAmount>>& dests,
-                                  const CFeeRate& feerate, bool subtract_fee_from_first);
+                                  const CFeeRate& feerate, bool subtract_fee_from_first,
+                                  const std::vector<COutPoint>* only_coins = nullptr, bool commit = true);
 
 } // namespace wallet
 

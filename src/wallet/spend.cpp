@@ -573,6 +573,14 @@ std::map<CTxDestination, std::vector<COutput>> ListCoins(const CWallet& wallet)
         }
         result[address].emplace_back(coin);
     }
+    // outputs on PQ addresses are listed too, a selection of them is signed by the PQ path
+    for (const auto& pq : PQListUnspent(wallet)) {
+        const CWalletTx* wtx = wallet.GetWalletTx(pq.outpoint.hash);
+        if (!wtx) continue;
+        CTxDestination address;
+        if (!ExtractDestination(pq.txout.scriptPubKey, address)) continue;
+        result[address].emplace_back(pq.outpoint, pq.txout, pq.depth, /*input_bytes=*/-1, /*solvable=*/true, /*safe=*/true, wtx->GetTxTime(), /*from_me=*/false);
+    }
     return result;
 }
 
