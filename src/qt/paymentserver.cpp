@@ -154,7 +154,7 @@ PaymentServer::PaymentServer(QObject* parent, bool startLocalServer)
 PaymentServer::~PaymentServer() = default;
 
 //
-// OSX-specific way of handling bitcoin: URIs
+// OSX-specific way of handling elek: URIs
 //
 bool PaymentServer::eventFilter(QObject *object, QEvent *event)
 {

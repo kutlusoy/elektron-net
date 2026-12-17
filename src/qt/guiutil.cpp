@@ -148,7 +148,7 @@ void AddButtonShortcut(QAbstractButton* button, const QKeySequence& shortcut)
 
 bool parseBitcoinURI(const QUrl &uri, SendCoinsRecipient *out)
 {
-    // return if URI is not valid or is no bitcoin: URI
+    // return if URI is not valid or is no elek: URI
     if(!uri.isValid() || uri.scheme() != QString("elek"))
         return false;
 
