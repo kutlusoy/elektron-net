@@ -53,6 +53,7 @@ target_link_libraries(bitcoin_clientversion
 add_dependencies(bitcoin_clientversion generate_build_info)
 
 add_subdirectory(crypto)
+add_subdirectory(crypto/pq)
 add_subdirectory(util)
 if(ENABLE_IPC)
   add_subdirectory(ipc)
@@ -70,6 +71,7 @@ add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
   pubkey.cpp
   script/interpreter.cpp
   script/script.cpp
+  script/pq.cpp
   script/script_error.cpp
   uint256.cpp
 )
@@ -77,6 +79,7 @@ target_link_libraries(bitcoin_consensus
   PRIVATE
     core_interface
     bitcoin_crypto
+    elektron_pq
     secp256k1
 )
 
