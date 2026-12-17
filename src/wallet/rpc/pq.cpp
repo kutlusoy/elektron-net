@@ -73,6 +73,39 @@ RPCMethod importpqseed()
     };
 }
 
+RPCMethod listpqseeds()
+{
+    return RPCMethod{"listpqseeds",
+        "Lists the PQ seeds that follow from the wallet keys, the active receive chain first. Older wallets may hold coins under the seed of the key with coin type 0.\n"
+        "Anyone holding a seed can spend all PQ outputs of it.\n",
+        {},
+        RPCResult{RPCResult::Type::ARR, "", "", {
+            {RPCResult::Type::OBJ, "", "", {
+                {RPCResult::Type::STR, "path", "Derivation path of the receive chain, for example 84h/1370h/0h/0"},
+                {RPCResult::Type::BOOL, "active", "Whether this is the active receive chain"},
+                {RPCResult::Type::STR_HEX, "seed", "The seed"},
+            }},
+        }},
+        RPCExamples{HelpExampleCli("listpqseeds", "")},
+        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
+{
+    const std::shared_ptr<CWallet> pwallet = GetWalletForJSONRPCRequest(request);
+    if (!pwallet) return UniValue::VNULL;
+    LOCK(pwallet->cs_wallet);
+    EnsureWalletIsUnlocked(*pwallet);
+    UniValue out(UniValue::VARR);
+    for (const auto& c : PQSeedCandidates(*pwallet)) {
+        UniValue o(UniValue::VOBJ);
+        o.pushKV("path", c.path);
+        o.pushKV("active", c.active);
+        o.pushKV("seed", HexStr(c.seed));
+        out.push_back(std::move(o));
+    }
+    return out;
+},
+    };
+}
+
 RPCMethod dumppqseed()
 {
     return RPCMethod{"dumppqseed",

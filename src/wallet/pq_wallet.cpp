@@ -199,10 +199,8 @@ uint32_t FirstUnusedIndex(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet
 namespace {
 // The PQ seed follows from the private key at index 0 of the active native segwit descriptor, so a wallet restored from its
 // mnemonic or extended private key finds its PQ coins again without a separate backup.
-std::optional<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+std::optional<CKeyingMaterial> SeedOfManager(DescriptorScriptPubKeyMan* spkm) EXCLUSIVE_LOCKS_REQUIRED(!spkm->cs_desc_man)
 {
-    auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(wallet.GetScriptPubKeyMan(OutputType::BECH32, /*internal=*/false));
-    if (!spkm) return std::nullopt;
     LOCK(spkm->cs_desc_man);
     const WalletDescriptor wd = spkm->GetWalletDescriptor();
     if (!wd.descriptor) return std::nullopt;
@@ -217,6 +215,13 @@ std::optional<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCK
         return CKeyingMaterial(mac.begin(), mac.end());
     }
     return std::nullopt;
+}
+
+std::optional<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(wallet.GetScriptPubKeyMan(OutputType::BECH32, /*internal=*/false));
+    if (!spkm) return std::nullopt;
+    return SeedOfManager(spkm);
 }
 } // namespace
 
@@ -520,4 +525,40 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
     return PQSendResult{tx, fee, standby};
 }
 
+} // namespace wallet
+
+namespace wallet {
+std::vector<PQSeedCandidate> PQSeedCandidates(CWallet& wallet)
+{
+    LOCK(wallet.cs_wallet);
+    std::vector<PQSeedCandidate> result;
+    const auto* active = wallet.GetScriptPubKeyMan(OutputType::BECH32, /*internal=*/false);
+    for (auto* spk : wallet.GetAllScriptPubKeyMans()) {
+        auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(spk);
+        if (!spkm) continue;
+        std::string desc;
+        {
+            LOCK(spkm->cs_desc_man);
+            const WalletDescriptor wd = spkm->GetWalletDescriptor();
+            if (!wd.descriptor || !wd.descriptor->IsRange()) continue;
+            desc = wd.descriptor->ToString();
+        }
+        // only the receive chain counts, an inactive change chain is not known as internal to the wallet, so the path decides
+        if (desc.rfind("wpkh(", 0) != 0 || desc.find("/0/*") == std::string::npos) continue;
+        const auto seed = SeedOfManager(spkm);
+        if (!seed) continue;
+        const auto pos = desc.find("/84h/");
+        std::string path = "unknown";
+        if (pos != std::string::npos) {
+            const auto end = desc.find("/*", pos);
+            path = desc.substr(pos + 1, end == std::string::npos ? std::string::npos : end - pos - 1);
+        }
+        const bool is_active = spk == active;
+        const bool duplicate = std::any_of(result.begin(), result.end(), [&](const PQSeedCandidate& c) { return c.seed == *seed; });
+        if (duplicate) continue;
+        PQSeedCandidate cand{path, is_active, *seed};
+        if (is_active) result.insert(result.begin(), std::move(cand)); else result.push_back(std::move(cand));
+    }
+    return result;
+}
 } // namespace wallet
