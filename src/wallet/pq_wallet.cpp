@@ -10,9 +10,12 @@
 #include <policy/policy.h>
 #include <random.h>
 #include <script/interpreter.h>
+#include <script/descriptor.h>
 #include <script/script.h>
+#include <script/signingprovider.h>
 #include <util/rbf.h>
 #include <wallet/receive.h>
+#include <wallet/scriptpubkeyman.h>
 #include <wallet/spend.h>
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
@@ -193,6 +196,30 @@ uint32_t FirstUnusedIndex(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet
 
 } // namespace
 
+namespace {
+// The PQ seed follows from the private key at index 0 of the active native segwit descriptor, so a wallet restored from its
+// mnemonic or extended private key finds its PQ coins again without a separate backup.
+std::optional<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(wallet.GetScriptPubKeyMan(OutputType::BECH32, /*internal=*/false));
+    if (!spkm) return std::nullopt;
+    LOCK(spkm->cs_desc_man);
+    const WalletDescriptor wd = spkm->GetWalletDescriptor();
+    if (!wd.descriptor) return std::nullopt;
+    std::vector<CScript> scripts;
+    FlatSigningProvider out;
+    if (!wd.descriptor->ExpandFromCache(0, wd.cache, scripts, out) && !wd.descriptor->Expand(0, DUMMY_SIGNING_PROVIDER, scripts, out)) return std::nullopt;
+    for (const auto& [keyid, pubkey] : out.pubkeys) {
+        const auto provider = spkm->GetSigningProvider(pubkey);
+        CKey key;
+        if (!provider || !provider->GetKey(keyid, key)) continue;
+        const auto mac = HmacSha256(Str("ElektronNet/DOA-PQ/v2/wallet-key"), std::span<const unsigned char>{UCharCast(key.data()), key.size()});
+        return CKeyingMaterial(mac.begin(), mac.end());
+    }
+    return std::nullopt;
+}
+} // namespace
+
 util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> seed_in, uint32_t lookahead)
 {
     LOCK(wallet.cs_wallet);
@@ -204,8 +231,12 @@ util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> s
 
     CKeyingMaterial seed;
     if (seed_in.empty()) {
-        seed.resize(PQ_SEED_SIZE);
-        GetStrongRandBytes(seed);
+        if (auto derived = WalletDerivedSeed(wallet)) {
+            seed = std::move(*derived);
+        } else {
+            seed.resize(PQ_SEED_SIZE);
+            GetStrongRandBytes(seed);
+        }
     } else {
         seed.assign(seed_in.begin(), seed_in.end());
     }

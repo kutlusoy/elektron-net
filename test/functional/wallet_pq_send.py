@@ -111,6 +111,16 @@ class WalletPQSendTest(BitcoinTestFramework):
         assert_raises_rpc_error(-4, "already has a PQ seed", wr.importpqseed, seed_a)
         assert_equal(wr.getnewpqaddress("x") != pq1, True)
 
+        self.log.info("Restore from the wallet key alone: descriptors imported, PQ seed follows from them")
+        a.createwallet(wallet_name="fromkey", blank=True)
+        wk = a.get_wallet_rpc("fromkey")
+        descs = [d for d in wa.listdescriptors(True)["descriptors"] if d["active"]]
+        wk.importdescriptors([{"desc": d["desc"], "timestamp": 0, "active": True, "internal": d["internal"], "range": d.get("range", [0, 0])} if "range" in d else {"desc": d["desc"], "timestamp": 0, "active": True, "internal": d["internal"]} for d in descs])
+        wk.importpqseed()
+        wk.rescanblockchain()
+        assert_equal(wk.dumppqseed(), seed_a)
+        assert_equal(wk.listpqunspent()["balance"], before)
+
         self.log.info("Standby switch: the wallet signs with SLH-DSA-SHA2-128s from the standby height")
         tip = a.getblockcount()
         self.generatetoaddress(a, STANDBY - 1 - tip, mine)

@@ -40,9 +40,9 @@ RPCMethod getnewpqaddress()
 RPCMethod importpqseed()
 {
     return RPCMethod{"importpqseed",
-        "Sets the 32-byte PQ seed of a wallet that has none (restore from a mnemonic) and derives the lookahead window. Run rescanblockchain afterwards.\n",
+        "Sets up the PQ seed of a wallet that has none and derives the lookahead window. Without a seed it follows from the wallet key, so a wallet restored from its mnemonic or private key finds its PQ coins again. Run rescanblockchain afterwards.\n",
         {
-            {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The 32-byte seed as hex."},
+            {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "A 32-byte seed as hex, default: derived from the wallet key."},
             {"lookahead", RPCArg::Type::NUM, RPCArg::Default{int(PQ_DEFAULT_LOOKAHEAD)}, "Number of addresses to derive ahead."},
         },
         RPCResult{RPCResult::Type::NONE, "", ""},
@@ -51,12 +51,15 @@ RPCMethod importpqseed()
 {
     const std::shared_ptr<CWallet> pwallet = GetWalletForJSONRPCRequest(request);
     if (!pwallet) return UniValue::VNULL;
-    const std::string hex = request.params[0].get_str();
-    if (!IsHex(hex)) throw JSONRPCError(RPC_INVALID_PARAMETER, "seed must be hex");
-    const auto seed = ParseHex(hex);
+    std::vector<unsigned char> seed;
+    if (!request.params[0].isNull() && !request.params[0].get_str().empty()) {
+        const std::string hex = request.params[0].get_str();
+        if (!IsHex(hex)) throw JSONRPCError(RPC_INVALID_PARAMETER, "seed must be hex");
+        seed = ParseHex(hex);
+    }
     EnsureWalletIsUnlocked(*pwallet);
     const uint32_t lookahead = request.params[1].isNull() ? PQ_DEFAULT_LOOKAHEAD : request.params[1].getInt<uint32_t>();
-    if (seed.size() != PQ_SEED_SIZE) throw JSONRPCError(RPC_INVALID_PARAMETER, "seed must be 32 bytes");
+    if (!seed.empty() && seed.size() != PQ_SEED_SIZE) throw JSONRPCError(RPC_INVALID_PARAMETER, "seed must be 32 bytes");
     auto res = PQSetupSeed(*pwallet, seed, lookahead);
     if (!res) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(res).original);
     return UniValue::VNULL;
