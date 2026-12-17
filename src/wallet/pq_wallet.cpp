@@ -24,7 +24,6 @@ namespace wallet {
 namespace {
 
 constexpr char HKDF_SALT[] = "ElektronNet/DOA-PQ/v2";
-constexpr int MAX_PQ_INPUTS = 60;
 
 std::span<const unsigned char> Str(const char* s)
 {
@@ -363,9 +362,17 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
     CAmount in_total = 0;
     CAmount fee_change = 0, fee_nochange = 0;
     bool funded = false;
+    CAmount all_total = 0;
+    for (const auto& c : coins) all_total += c.txout.nValue;
+    bool too_large = false;
     for (const auto& c : coins) {
-        if (chosen.size() >= MAX_PQ_INPUTS) break;
         chosen.push_back(c);
+        // PQ witnesses are large, so the standard weight limit bounds the number of inputs
+        if (EstimateVsize(chosen.size(), outs_with_change, suite) * WITNESS_SCALE_FACTOR > MAX_STANDARD_TX_WEIGHT - 4000) {
+            chosen.pop_back();
+            too_large = true;
+            break;
+        }
         in_total += c.txout.nValue;
         fee_change = feerate.GetFee(EstimateVsize(chosen.size(), outs_with_change, suite));
         fee_nochange = feerate.GetFee(EstimateVsize(chosen.size(), outs, suite));
@@ -374,7 +381,10 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
             break;
         }
     }
-    if (!funded) return util::Error{Untranslated("Insufficient PQ funds")};
+    if (!funded) {
+        if (too_large && all_total >= target) return util::Error{Untranslated("Too many PQ inputs for one transaction, send a smaller amount first")};
+        return util::Error{Untranslated("Insufficient PQ funds")};
+    }
 
     CMutableTransaction mtx;
     mtx.version = 2;

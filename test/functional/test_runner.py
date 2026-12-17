@@ -285,6 +285,8 @@ BASE_SCRIPTS = [
     'feature_nulldummy.py',
     'feature_pq_doapq.py',
     'wallet_pq_send.py',
+    'wallet_pq_network.py',
+    'wallet_pq_stress.py',
     'mempool_accept.py',
     'p2p_addr_selfannouncement.py',
     'mempool_expiry.py',
