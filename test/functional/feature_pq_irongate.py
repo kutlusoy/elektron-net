@@ -187,6 +187,37 @@ class IronGateTest(PQTest):
         self.rejected(t, "bit flip in the standby signature")
         self.mine(node, 1, [self.spend(outs[4], fund.txid_hex, 4, per, SLH)])
 
+        self.log.info("Reorg across the standby height: the rule follows the height of the new branch")
+        old_height = node.getblockcount()
+        old_tip = node.getbestblockhash()
+        primary2 = spend(2)
+        node.invalidateblock(node.getblockhash(STANDBY - 1))
+        assert_equal(node.getblockcount(), STANDBY - 2)
+        assert primary2.txid_hex in node.getrawmempool()
+        assert std.txid_hex not in node.getrawmempool()
+        assert node.gettxout(fund.txid_hex, 2, False) is not None
+        node.generateblock("raw(5151)", [], called_by_framework=True)
+        assert_equal(node.getblockcount(), STANDBY - 1)
+        assert_equal(node.getrawmempool(), [])
+        self.rejected(primary2, "primary spend returned by the reorg, next block is the standby height")
+        self.rejected(spend(5), "primary spend of another output on the new branch")
+        node.generateblock("raw(5152)", [std.serialize().hex()], called_by_framework=True)
+        assert_equal(node.getblockcount(), STANDBY)
+        while node.getblockcount() <= old_height:
+            node.generateblock("raw(5153)", [], called_by_framework=True)
+        assert node.getbestblockhash() != old_tip
+        assert node.gettxout(fund.txid_hex, 2, False) is not None
+        assert node.gettxout(fund.txid_hex, 3, False) is None
+
+        self.log.info("The output that the old branch spent with the primary suite is spendable with the standby suite")
+        self.mine(node, 1, [spend(2, SLH)])
+        assert node.gettxout(fund.txid_hex, 2, False) is None
+
+        self.log.info("Restart and reindex revalidate the blocks with the height-selected rules")
+        tip = node.getbestblockhash()
+        self.restart_node(0, extra_args=self.extra_args[0] + ["-reindex"])
+        assert_equal(node.getbestblockhash(), tip)
+
 
 if __name__ == "__main__":
     IronGateTest(__file__).main()
