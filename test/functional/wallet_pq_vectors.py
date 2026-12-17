@@ -51,6 +51,40 @@ def tprv(key, chain, depth=0, parent=b"\x00\x00\x00\x00", child=0):
     return byte_to_base58(payload, 0x04)
 
 
+def hkdf_expand(prk, info, n):
+    out, t, i = b"", b"", 1
+    while len(out) < n:
+        t = hmac.new(prk, t + info + bytes([i]), hashlib.sha256).digest()
+        out += t
+        i += 1
+    return out[:n]
+
+
+def tagged(tag, data):
+    t = hashlib.sha256(tag.encode()).digest()
+    return hashlib.sha256(t + t + data).digest()
+
+
+def model_program(seed, g, index):
+    """The 40-byte program of the executable reference model of EIP-2 (docs/eip-0002-reference-model) for a PQ seed."""
+    from dilithium_py.ml_dsa import ML_DSA_44
+    from slhdsa import sha2_128s
+    from slhdsa.lowlevel.addresses import Address
+    from slhdsa.lowlevel.xmss import XMSS
+
+    prk = hmac.new(b"ElektronNet/DOA-PQ/v2", seed, hashlib.sha256).digest()
+    k_tag = hkdf_expand(prk, b"ElektronNet/DOA-PQ/v2/recognition", 32)
+    i6 = index.to_bytes(6, "big")
+    locator = i6 + hmac.new(k_tag, b"DOA-R64" + i6, hashlib.sha256).digest()[:2]
+    pk_m, _ = ML_DSA_44.key_derive(hkdf_expand(prk, b"ElektronNet/DOA-PQ/v2/primary" + g + locator, 32))
+    seed_s = hkdf_expand(prk, b"ElektronNet/DOA-PQ/v2/standby" + g + locator, 48)
+    sk_seed, pk_seed = seed_s[:16], seed_s[32:]
+    root = XMSS(sha2_128s).node(sk_seed, 0, sha2_128s.h_m, pk_seed, Address(sha2_128s.d - 1, 0))
+    leaf_m = tagged("ElektronNet/DOA-PQ/v2/leaf/ML-DSA-44", g + locator + pk_m)
+    leaf_s = tagged("ElektronNet/DOA-PQ/v2/leaf/SLH-DSA-SHA2-128s", g + locator + pk_seed + root)
+    return locator + tagged("ElektronNet/DOA-PQ/v2/branch", leaf_m + leaf_s)
+
+
 class WalletPQVectorsTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 1
@@ -77,6 +111,21 @@ class WalletPQVectorsTest(BitcoinTestFramework):
                 w = self.wallet_with(f"v{bip32_seed[:4]}{n}", f"wpkh({xprv}/{path})")
                 w.importpqseed()
                 assert_equal(w.dumppqseed(), expected)
+
+        self.log.info("The wallet derives the same 40-byte programs as the executable reference model")
+        try:
+            import dilithium_py.ml_dsa  # noqa: F401
+            import slhdsa  # noqa: F401
+        except ImportError:
+            self.log.info("dilithium-py and slh-dsa are missing, cross-check skipped")
+        else:
+            g = bytes.fromhex(self.nodes[0].getblockhash(0))
+            w = self.nodes[0].get_wallet_rpc(f"v{VECTORS[0][0][:4]}0")
+            for index in range(2):
+                address = w.getnewpqaddress()
+                spk = bytes.fromhex(w.getaddressinfo(address)["scriptPubKey"])
+                assert_equal(spk[:2], bytes([0x52, 0x28]))
+                assert_equal(spk[2:], model_program(bytes.fromhex(VECTORS[0][1]), g, index))
 
         self.log.info("Without a master key there is no derived seed and nothing is guessed")
         key, chain = master(bytes.fromhex(VECTORS[0][0]))
