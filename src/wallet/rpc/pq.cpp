@@ -163,6 +163,8 @@ RPCMethod sendpq()
     } else {
         feerate = GetMinimumFeeRate(*pwallet, CCoinControl{}, nullptr);
     }
+    // never below the relay minimum, otherwise the node would not accept the transaction
+    feerate = std::max(feerate, GetRequiredFeeRate(*pwallet));
     const bool subtract = !request.params[3].isNull() && request.params[3].get_bool();
     auto res = PQSend(*pwallet, {{dest, amount}}, feerate, subtract);
     if (!res) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(res).original);
