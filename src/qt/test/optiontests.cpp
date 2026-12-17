@@ -33,7 +33,8 @@ void OptionTests::init()
 void OptionTests::migrateSettings()
 {
     // Set legacy QSettings and verify that they get cleared and migrated to
-    // settings.json
+    // settings.json. Pruning is mandatory on Elektron Net, so the legacy prune
+    // values are cleared without being written.
     QSettings settings;
     settings.setValue("nDatabaseCache", 600);
     settings.setValue("nThreadsScriptVerif", 12);
@@ -80,8 +81,7 @@ void OptionTests::migrateSettings()
         "    \"listen\": false,\n"
         "    \"onion\": \"onion:234\",\n"
         "    \"par\": \"12\",\n"
-        "    \"proxy\": \"proxy:123\",\n"
-        "    \"prune\": \"2861\"\n"
+        "    \"proxy\": \"proxy:123\"\n"
         "}\n");
 }
 
