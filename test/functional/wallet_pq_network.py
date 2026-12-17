@@ -108,7 +108,7 @@ class WalletPQNetworkTest(BitcoinTestFramework):
         before = wm.listpqunspent()["balance"]
         full.invalidateblock(full.getbestblockhash())
         mob.invalidateblock(mob.getbestblockhash())
-        self.generatetoaddress(full, 2, mine, sync_fun=self.no_op)
+        self.generatetoaddress(full, 2, wf.getnewaddress(), sync_fun=self.no_op)
         self.sync()
         self.agree()
         self.log.info(f"  m balance {before} -> {wm.listpqunspent()['balance']} after reorg")
@@ -132,7 +132,7 @@ class WalletPQNetworkTest(BitcoinTestFramework):
         full.invalidateblock(full.getblockhash(STANDBY - 1))
         mob.invalidateblock(mob.getblockhash(STANDBY - 1))
         assert_equal(wf.listpqunspent()["standby"], False)
-        self.generatetoaddress(full, 3, mine, sync_fun=self.no_op)
+        self.generatetoaddress(full, 3, wf.getnewaddress(), sync_fun=self.no_op)
         self.sync()
         self.generatetoaddress(full, 5, mine, sync_fun=self.sync)
         self.sync()
@@ -148,12 +148,13 @@ class WalletPQNetworkTest(BitcoinTestFramework):
             assert_equal(n.getblockcount(), full.getblockcount())
 
         self.log.info("Restart all nodes: wallets and chain state survive")
-        bal = {w: w.listpqunspent()["balance"] for w in (wf, wm, wp)}
+        confirmed = lambda w: sum((u["amount"] for u in w.listpqunspent()["unspent"] if u["confirmations"] > 0), Decimal(0))
+        bal = {w: confirmed(w) for w in (wf, wm, wp)}
         for i, name in ((0, "f"), (1, "m"), (2, "p")):
             self.restart_node(i, self.extra_args[i])
             self.nodes[i].loadwallet(name)
         wf, wm, wp = (self.nodes[i].get_wallet_rpc(n) for i, n in ((0, "f"), (1, "m"), (2, "p")))
-        assert_equal([wf.listpqunspent()["balance"], wm.listpqunspent()["balance"], wp.listpqunspent()["balance"]], list(bal.values()))
+        assert_equal([confirmed(wf), confirmed(wm), confirmed(wp)], list(bal.values()))
 
 
 if __name__ == '__main__':

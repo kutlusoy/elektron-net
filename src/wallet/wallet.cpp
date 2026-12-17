@@ -2593,6 +2593,12 @@ DBErrors CWallet::PopulateWalletFromDB(bilingual_str& error, std::vector<bilingu
     Assert(m_wallet_flags == 0);
     DBErrors nLoadWalletRet = WalletBatch(GetDatabase()).LoadWallet(this);
 
+    {
+        // PQ programs are read after the transactions, so PQ outputs are only known to IsMine() now
+        LOCK(cs_wallet);
+        if (!m_pq.programs.empty()) RefreshAllTXOs();
+    }
+
     if (m_spk_managers.empty()) {
         assert(m_external_spk_managers.empty());
         assert(m_internal_spk_managers.empty());

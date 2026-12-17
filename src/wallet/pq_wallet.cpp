@@ -330,7 +330,8 @@ std::vector<PQCoin> PQListUnspent(const CWallet& wallet)
             if (program.empty()) continue;
             const auto it = wallet.m_pq.programs.find(program);
             if (it == wallet.m_pq.programs.end()) continue;
-            const COutPoint op(wtx.GetHash(), n);
+            // an output recovered from the UTXO set sits in a partial transaction that names the real outpoint
+            const COutPoint op = CWallet::IsRecoveredPartial(*wtx.tx) ? wtx.tx->vin[0].prevout : COutPoint(wtx.GetHash(), n);
             if (wallet.IsSpent(op)) continue;
             coins.push_back({op, out, it->second, depth});
         }
@@ -342,9 +343,16 @@ bool PQOwnsOutpoint(const CWallet& wallet, const COutPoint& outpoint)
 {
     AssertLockHeld(wallet.cs_wallet);
     if (wallet.m_pq.programs.empty()) return false;
-    const CWalletTx* wtx = wallet.GetWalletTx(outpoint.hash);
-    if (!wtx || outpoint.n >= wtx->tx->vout.size()) return false;
-    const auto program = ProgramOf(wtx->tx->vout[outpoint.n].scriptPubKey);
+    const auto txo = wallet.GetTXO(outpoint);
+    CScript script;
+    if (txo) {
+        script = txo->GetTxOut().scriptPubKey;
+    } else {
+        const CWalletTx* wtx = wallet.GetWalletTx(outpoint.hash);
+        if (!wtx || outpoint.n >= wtx->tx->vout.size()) return false;
+        script = wtx->tx->vout[outpoint.n].scriptPubKey;
+    }
+    const auto program = ProgramOf(script);
     return !program.empty() && wallet.m_pq.programs.count(program) > 0;
 }
 

@@ -62,6 +62,12 @@ RPCMethod importpqseed()
     if (!seed.empty() && seed.size() != PQ_SEED_SIZE) throw JSONRPCError(RPC_INVALID_PARAMETER, "seed must be 32 bytes");
     auto res = PQSetupSeed(*pwallet, seed, lookahead);
     if (!res) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(res).original);
+    // A pruned node cannot rescan old blocks, so the PQ outputs are credited from the current UTXO set
+    LOCK(pwallet->cs_wallet);
+    if (pwallet->chain().havePruned() && !pwallet->chain().isInitialBlockDownload()) {
+        bilingual_str scan_error;
+        if (!pwallet->ScanUTXOSet(scan_error)) throw JSONRPCError(RPC_WALLET_ERROR, scan_error.original);
+    }
     return UniValue::VNULL;
 },
     };
