@@ -911,6 +911,11 @@ bool CWallet::EncryptWallet(const SecureString& strWalletPassphrase)
                 assert(false);
             }
         }
+        if (!PQEncryptSeed(*this, plain_master_key, *encrypted_batch)) {
+            encrypted_batch->TxnAbort();
+            delete encrypted_batch;
+            assert(false);
+        }
 
         if (!encrypted_batch->TxnCommit()) {
             delete encrypted_batch;
@@ -1748,7 +1753,7 @@ bool CWallet::IsMine(const CScript& script) const
         return res;
     }
 
-    return false;
+    return PQIsMineScript(*this, script);
 }
 
 bool CWallet::IsMine(const CTransaction& tx) const

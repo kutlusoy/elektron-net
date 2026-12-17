@@ -910,6 +910,11 @@ RPCMethod getbalances();
 RPCMethod listunspent();
 
 // encryption
+RPCMethod getnewpqaddress();
+RPCMethod importpqseed();
+RPCMethod dumppqseed();
+RPCMethod listpqunspent();
+RPCMethod sendpq();
 RPCMethod walletpassphrase();
 RPCMethod walletpassphrasechange();
 RPCMethod walletlock();
@@ -999,6 +1004,11 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &walletdisplayaddress},
 #endif // ENABLE_EXTERNAL_SIGNER
         {"wallet", &walletlock},
+        {"wallet", &getnewpqaddress},
+        {"wallet", &importpqseed},
+        {"wallet", &dumppqseed},
+        {"wallet", &listpqunspent},
+        {"wallet", &sendpq},
         {"wallet", &walletpassphrase},
         {"wallet", &walletpassphrasechange},
         {"wallet", &walletprocesspsbt},

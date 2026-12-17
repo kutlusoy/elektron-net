@@ -27,6 +27,7 @@
 #include <util/translation.h>
 #include <wallet/coincontrol.h>
 #include <wallet/fees.h>
+#include <wallet/pq_wallet.h>
 #include <wallet/receive.h>
 #include <wallet/spend.h>
 #include <wallet/transaction.h>
@@ -441,6 +442,10 @@ CoinsResult AvailableCoins(const CWallet& wallet,
             continue;
 
         if (wallet.IsSpent(outpoint))
+            continue;
+
+        // PQ outputs are spent with sendpq, the descriptor signer cannot satisfy them
+        if (PQIsMineScript(wallet, output.scriptPubKey))
             continue;
 
         if (!allow_used_addresses && wallet.IsSpentKey(output.scriptPubKey)) {
