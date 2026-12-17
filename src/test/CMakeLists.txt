@@ -82,6 +82,7 @@ add_executable(test_elektron
   pool_tests.cpp
   pow_tests.cpp
   pq_activation_tests.cpp
+  pq_script_tests.cpp
   prevector_tests.cpp
   private_broadcast_tests.cpp
   raii_event_tests.cpp

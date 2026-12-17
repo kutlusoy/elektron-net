@@ -45,7 +45,7 @@ BOOST_AUTO_TEST_CASE(existing_activation_heights_unchanged)
         BOOST_CHECK_EQUAL(consensus.MuhashAttestationActivationHeight, 250);
         BOOST_CHECK_EQUAL(consensus.IntraBlockAttestationFixActivationHeight, 260);
         BOOST_CHECK_EQUAL(consensus.PowLimitFixActivationHeight, 1);
-        BOOST_CHECK_EQUAL(consensus.MandatoryPruneDepth, 300U);
+        BOOST_CHECK_EQUAL(consensus.MandatoryPruneDepth, main.MandatoryPruneDepth); // same depth as mainnet
     }
     // Testnet4 starts with the attestation rules proven on mainnet, active from the first block.
     {
@@ -53,7 +53,7 @@ BOOST_AUTO_TEST_CASE(existing_activation_heights_unchanged)
         BOOST_CHECK_EQUAL(consensus.MuhashAttestationActivationHeight, 1);
         BOOST_CHECK_EQUAL(consensus.IntraBlockAttestationFixActivationHeight, 1);
         BOOST_CHECK_EQUAL(consensus.PowLimitFixActivationHeight, 1);
-        BOOST_CHECK_EQUAL(consensus.MandatoryPruneDepth, 300U);
+        BOOST_CHECK_EQUAL(consensus.MandatoryPruneDepth, main.MandatoryPruneDepth); // same depth as mainnet
         BOOST_CHECK_EQUAL(consensus.PQActivationHeight, -1); // rules under test are set by a later release
     }
 }
