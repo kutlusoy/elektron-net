@@ -7,7 +7,6 @@
 #include <chainparams.h>
 #include <crypto/hmac_sha256.h>
 #include <hash.h>
-#include <key_io.h>
 #include <policy/policy.h>
 #include <random.h>
 #include <script/interpreter.h>
@@ -22,7 +21,6 @@
 #include <wallet/walletdb.h>
 
 #include <algorithm>
-#include <cctype>
 #include <set>
 
 namespace wallet {
@@ -35,22 +33,24 @@ std::span<const unsigned char> Str(const char* s)
     return {reinterpret_cast<const unsigned char*>(s), strlen(s)};
 }
 
-std::vector<unsigned char> HmacSha256(std::span<const unsigned char> key, std::span<const unsigned char> a,
-                                      std::span<const unsigned char> b = {}, std::span<const unsigned char> c = {})
+// results live in secure memory, the hash state is cleansed before it leaves scope
+CKeyingMaterial HmacSha256(std::span<const unsigned char> key, std::span<const unsigned char> a,
+                           std::span<const unsigned char> b = {}, std::span<const unsigned char> c = {})
 {
     CHMAC_SHA256 h(key.data(), key.size());
     h.Write(a.data(), a.size());
     h.Write(b.data(), b.size());
     h.Write(c.data(), c.size());
-    std::vector<unsigned char> out(CHMAC_SHA256::OUTPUT_SIZE);
+    CKeyingMaterial out(CHMAC_SHA256::OUTPUT_SIZE);
     h.Finalize(out.data());
+    memory_cleanse(&h, sizeof(h));
     return out;
 }
 
 CKeyingMaterial HkdfExpand(std::span<const unsigned char> prk, std::span<const unsigned char> info, size_t n)
 {
     CKeyingMaterial out;
-    std::vector<unsigned char> t;
+    CKeyingMaterial t;
     for (unsigned char i = 1; out.size() < n; ++i) {
         const unsigned char counter[1] = {i};
         t = HmacSha256(prk, t, info, counter);
@@ -199,39 +199,43 @@ uint32_t FirstUnusedIndex(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet
 } // namespace
 
 namespace {
-// The PQ seed follows from the master key of the active native segwit descriptor: a hardened child at m/2'/0'
-// (EIP-2, derivation version 0), independent of coin type and account, so no key that appears on the chain leads to it. A wallet restored from its mnemonic
-// or master extended private key finds its PQ coins again without a separate backup. Without a master key there is no seed.
-std::optional<CKeyingMaterial> SeedOfManager(DescriptorScriptPubKeyMan* spkm) EXCLUSIVE_LOCKS_REQUIRED(!spkm->cs_desc_man)
+// The PQ seed follows from the master key (BIP32 depth 0): a hardened child at m/2'/0' (EIP-2, derivation version 0), independent of
+// coin type, account, chain and index, so no key that appears on the chain leads to it. A wallet restored from its mnemonic or master
+// extended private key finds its PQ coins again without a separate backup.
+void WipeChainCode(CExtKey& key)
 {
-    std::string desc;
-    if (!spkm->GetDescriptorString(desc, /*priv=*/true)) return std::nullopt;
-    std::string token;
-    desc.push_back(')');
-    for (const char c : desc) {
-        if (std::isalnum(static_cast<unsigned char>(c))) {
-            token.push_back(c);
-            continue;
-        }
-        if (token.size() >= 100) {
-            CExtKey master = DecodeExtKey(token);
-            if (master.key.IsValid() && master.nDepth == 0) {
-                CExtKey k1, k2;
-                if (!master.Derive(k1, 2 | 0x80000000U) || !k1.Derive(k2, 0x80000000U)) return std::nullopt;
-                const auto mac = HmacSha256(Str("ElektronNet/DOA-PQ/v2/master-key"), std::span<const unsigned char>{UCharCast(k2.key.data()), k2.key.size()});
-                return CKeyingMaterial(mac.begin(), mac.end());
-            }
-        }
-        token.clear();
-    }
-    return std::nullopt;
+    memory_cleanse(key.chaincode.data(), key.chaincode.size());
 }
 
-std::optional<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+std::optional<CKeyingMaterial> SeedFromMaster(const CExtKey& master)
 {
-    auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(wallet.GetScriptPubKeyMan(OutputType::BECH32, /*internal=*/false));
-    if (!spkm) return std::nullopt;
-    return SeedOfManager(spkm);
+    CExtKey k1, k2;
+    std::optional<CKeyingMaterial> result;
+    if (master.Derive(k1, 2 | 0x80000000U) && k1.Derive(k2, 0x80000000U)) {
+        result = HmacSha256(Str("ElektronNet/DOA-PQ/v2/master-key"), std::span<const unsigned char>{UCharCast(k2.key.data()), k2.key.size()});
+    }
+    WipeChainCode(k1);
+    WipeChainCode(k2);
+    return result;
+}
+
+// The seed of the one master key the wallet holds, whatever its classical descriptors look like (active or not, any address type).
+// Several different master keys are refused: the wallet does not guess which one the PQ coins belong to.
+util::Result<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    std::vector<CKeyingMaterial> seeds;
+    for (auto* spk : wallet.GetAllScriptPubKeyMans()) {
+        auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(spk);
+        if (!spkm) continue;
+        auto master = spkm->GetMasterExtKey();
+        if (!master) continue;
+        auto seed = SeedFromMaster(*master);
+        WipeChainCode(*master);
+        if (seed && std::find(seeds.begin(), seeds.end(), *seed) == seeds.end()) seeds.push_back(std::move(*seed));
+    }
+    if (seeds.empty()) return util::Error{Untranslated("This wallet has no master key to derive a PQ seed from. Import a PQ seed with importpqseed <seed>")};
+    if (seeds.size() > 1) return util::Error{Untranslated("This wallet holds more than one master key, so the PQ seed is ambiguous. Import the PQ seed you mean with importpqseed <seed>")};
+    return std::move(seeds.front());
 }
 } // namespace
 
@@ -247,7 +251,7 @@ util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> s
     CKeyingMaterial seed;
     if (seed_in.empty()) {
         auto derived = WalletDerivedSeed(wallet);
-        if (!derived) return util::Error{Untranslated("This wallet has no master key to derive a PQ seed from. Import a PQ seed with importpqseed <seed>")};
+        if (!derived) return util::Error{util::ErrorString(derived)};
         seed = std::move(*derived);
     } else {
         seed.assign(seed_in.begin(), seed_in.end());

@@ -112,6 +112,35 @@ class WalletPQVectorsTest(BitcoinTestFramework):
                 w.importpqseed()
                 assert_equal(w.dumppqseed(), expected)
 
+        self.log.info("The master key is found whatever the classical descriptors are: other address type, inactive descriptor, several descriptors")
+        key, chain = master(bytes.fromhex(VECTORS[0][0]))
+        xprv = tprv(key, chain)
+        for name, descs in {
+            "legacy_active": [(f"pkh({xprv}/44h/0h/0h/0/*)", True)],
+            "inactive_only": [(f"wpkh({xprv}/84h/1370h/0h/0/*)", False)],
+            "two_types": [(f"wpkh({xprv}/84h/1370h/0h/0/*)", True), (f"pkh({xprv}/44h/0h/0h/0/*)", False), (f"tr({xprv}/86h/1370h/0h/0/*)", False)],
+        }.items():
+            node = self.nodes[0]
+            node.createwallet(wallet_name=name, blank=True)
+            w = node.get_wallet_rpc(name)
+            res = w.importdescriptors([{"desc": descsum_create(d), "timestamp": "now", "active": a, **({"internal": False} if a else {})} for d, a in descs])
+            assert all(r["success"] for r in res), res
+            w.importpqseed()
+            assert_equal(w.dumppqseed(), VECTORS[0][1])
+
+        self.log.info("Two different master keys are refused as ambiguous")
+        key2, chain2 = master(bytes.fromhex(VECTORS[1][0]))
+        node.createwallet(wallet_name="two_masters", blank=True)
+        w = node.get_wallet_rpc("two_masters")
+        res = w.importdescriptors([
+            {"desc": descsum_create(f"wpkh({xprv}/84h/1370h/0h/0/*)"), "timestamp": "now", "active": True, "internal": False},
+            {"desc": descsum_create(f"wpkh({tprv(key2, chain2)}/84h/1370h/0h/0/*)"), "timestamp": "now"},
+        ])
+        assert all(r["success"] for r in res), res
+        assert_raises_rpc_error(-4, "more than one master key", w.importpqseed)
+        w.importpqseed(VECTORS[1][1])
+        assert_equal(w.dumppqseed(), VECTORS[1][1])
+
         self.log.info("The wallet derives the same 40-byte programs as the executable reference model")
         try:
             import dilithium_py.ml_dsa  # noqa: F401

@@ -29,7 +29,7 @@ Test vectors (BIP32 seed, PQ seed) are in `test/functional/wallet_pq_vectors.py`
 000102030405060708090a0b0c0d0e0f -> 563e43b5893553fdfc27b9197356ccf7b8d4ce393f2cf8bc85250dab0a6ca494
 ```
 
-A recovery phrase of 12 or 24 words works; 24 words (256 bit) are recommended because a 128 bit secret leaves about 64 bit against Grover. The optional BIP39 passphrase changes the master key and with it the PQ seed. No extra backup is needed.
+The master key is looked up in every descriptor of the wallet, active or not and of any address type, so the classical configuration does not matter. It is read as typed key material inside the wallet, temporary values live in secure memory and are cleansed. A recovery phrase of 12 or 24 words works; 24 words (256 bit) are recommended because a 128 bit secret leaves about 64 bit against Grover. The optional BIP39 passphrase changes the master key and with it the PQ seed. No extra backup is needed.
 
 ## 3. Restore
 
@@ -37,6 +37,7 @@ A recovery phrase of 12 or 24 words works; 24 words (256 bit) are recommended be
 |---|---|
 | Wallet restored from phrase, descriptors with the master xprv, or wallet file | `importpqseed` without argument derives the seed from the master key; the wallet then scans the UTXO set |
 | Only the PQ seed is known | `importpqseed <hex>` |
+| Several different master keys in one wallet | `importpqseed` without argument fails with "more than one master key"; import the seed you mean explicitly |
 | No master key (account-level extended key, single WIF) | `importpqseed` without argument fails with "no master key"; nothing is guessed, import the seed explicitly |
 | Pruned node (mandatory pruning) | block rescans are refused; the wallet recovers from the UTXO set (`ScanUTXOSet`), `importpqseed` does this itself on a pruned node after the initial block download |
 | Wallet reloaded after recovery | PQ outputs are counted again after loading |
