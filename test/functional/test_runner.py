@@ -284,6 +284,7 @@ BASE_SCRIPTS = [
     'p2p_initial_headers_sync.py',
     'feature_nulldummy.py',
     'feature_pq_doapq.py',
+    'feature_pq_irongate.py',
     'wallet_pq_send.py',
     'wallet_pq_network.py',
     'wallet_pq_stress.py',
