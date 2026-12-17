@@ -106,7 +106,7 @@ void ReceiveCoinsDialog::setModel(WalletModel *_model)
         }
         if (!model->wallet().privateKeysDisabled()) {
             const auto index = ui->addressType->count();
-            ui->addressType->addItem(tr("PQ (quantum-safe)"), PQ_ADDRESS_TYPE);
+            ui->addressType->addItem(tr("PQ"), PQ_ADDRESS_TYPE);
             ui->addressType->setItemData(index, tr("Post-quantum address (EIP-2). Larger and costs more fees, payments work once the network has activated PQ outputs. Recoverable from the wallet key."), Qt::ToolTipRole);
         }
 

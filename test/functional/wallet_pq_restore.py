@@ -9,11 +9,15 @@ whose wallet files were deleted. Paths covered: wallet file backup, descriptors 
 explicit PQ seed backup, PQ seed derived from the wallet key, encrypted wallets, a single private key
 and the failure of a restore without the key material.
 """
+import hashlib
+import hmac
+import re
 import shutil
 from decimal import Decimal
 
 from test_framework.descriptors import descsum_create
 from test_framework.key import ECKey
+from test_framework.address import base58_to_byte
 from test_framework.authproxy import JSONRPCException
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.wallet_util import bytes_to_wif
@@ -22,6 +26,26 @@ from test_framework.util import assert_equal, assert_raises_rpc_error
 ACTIVATION = 110
 STANDBY = 400
 PQ_ARGS = [f"-testpqactivationheight={ACTIVATION}", f"-testpqstandbyheight={STANDBY}"]
+
+
+def child_key(xprv_b58, path):
+    """Private key at a non-hardened path below an extended private key."""
+    raw, _ = base58_to_byte(xprv_b58)
+    assert len(raw) == 77
+    chain, key = raw[-65:-33], int.from_bytes(raw[-32:], "big")
+    order = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+    for index in path:
+        k = ECKey()
+        k.set(key.to_bytes(32, "big"), True)
+        data = (b"\x00" + key.to_bytes(32, "big") if index >= 0x80000000 else k.get_pubkey().get_bytes()) + index.to_bytes(4, "big")
+        digest = hmac.new(chain, data, hashlib.sha512).digest()
+        key = (int.from_bytes(digest[:32], "big") + key) % order
+        chain = digest[32:]
+    return key.to_bytes(32, "big")
+
+
+def seed_from_key(private_key):
+    return hmac.new(b"ElektronNet/DOA-PQ/v2/wallet-key", private_key, hashlib.sha256).hexdigest()
 
 
 class WalletPQRestoreTest(BitcoinTestFramework):
@@ -98,6 +122,11 @@ class WalletPQRestoreTest(BitcoinTestFramework):
         descs = [d for d in user.listdescriptors(True)["descriptors"]]
         active = [d for d in descs if d["active"]]
         assert len(active) > 0
+        # the PQ seed follows from the private key at index 0 of the receive chain, so that key alone leads to the PQ coins
+        recv = [d for d in active if not d["internal"] and d["desc"].startswith("wpkh(")][0]
+        xprv = re.search(r"\]?([tx]prv[1-9A-HJ-NP-Za-km-z]+)", recv["desc"]).group(1)
+        path = [int(x[:-1]) + 0x80000000 if x.endswith("h") else int(x) for x in re.search(r"prv[^/]*/(.*)/\*", recv["desc"]).group(1).split("/")] + [0]
+        assert_equal(seed_from_key(child_key(xprv, path)), seed)
         backup = self.options.tmpdir + "/user.bak"
         user.backupwallet(backup)
 
