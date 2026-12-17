@@ -287,6 +287,7 @@ BASE_SCRIPTS = [
     'wallet_pq_send.py',
     'wallet_pq_network.py',
     'wallet_pq_stress.py',
+    'wallet_pq_state.py',
     'mempool_accept.py',
     'p2p_addr_selfannouncement.py',
     'mempool_expiry.py',
