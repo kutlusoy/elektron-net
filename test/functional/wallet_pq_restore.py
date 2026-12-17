@@ -6,7 +6,7 @@
 
 Restores happen on a freshly installed node that synced through the UTXO snapshot path, and on a node
 whose wallet files were deleted. Paths covered: wallet file backup, descriptors with private keys,
-explicit PQ seed backup, PQ seed derived from the wallet key, encrypted wallets, a single private key
+explicit PQ seed backup, PQ seed derived from the master key, encrypted wallets, a single private key
 and the failure of a restore without the key material.
 """
 import hashlib
@@ -45,7 +45,7 @@ def child_key(xprv_b58, path):
 
 
 def seed_from_key(private_key):
-    return hmac.new(b"ElektronNet/DOA-PQ/v2/wallet-key", private_key, hashlib.sha256).hexdigest()
+    return hmac.new(b"ElektronNet/DOA-PQ/v2/master-key", private_key, hashlib.sha256).hexdigest()
 
 
 class WalletPQRestoreTest(BitcoinTestFramework):
@@ -122,11 +122,12 @@ class WalletPQRestoreTest(BitcoinTestFramework):
         descs = [d for d in user.listdescriptors(True)["descriptors"]]
         active = [d for d in descs if d["active"]]
         assert len(active) > 0
-        # the PQ seed follows from the private key at index 0 of the receive chain, so that key alone leads to the PQ coins
+        # the PQ seed follows from the master key: a hardened child at m/2h/0h, so no key on the chain leads to it
         recv = [d for d in active if not d["internal"] and d["desc"].startswith("wpkh(")][0]
         xprv = re.search(r"\]?([tx]prv[1-9A-HJ-NP-Za-km-z]+)", recv["desc"]).group(1)
-        path = [int(x[:-1]) + 0x80000000 if x.endswith("h") else int(x) for x in re.search(r"prv[^/]*/(.*)/\*", recv["desc"]).group(1).split("/")] + [0]
-        assert_equal(seed_from_key(child_key(xprv, path)), seed)
+        assert_equal(seed_from_key(child_key(xprv, [0x80000002, 0x80000000])), seed)
+        chain_key = child_key(xprv, [0x80000000 + 84, 0x80000000 + 1, 0x80000000, 0, 0])
+        assert seed_from_key(chain_key) != seed
         backup = self.options.tmpdir + "/user.bak"
         user.backupwallet(backup)
 
@@ -142,7 +143,7 @@ class WalletPQRestoreTest(BitcoinTestFramework):
         assert_equal(self.state(wf), ref)
         assert_equal(wf.dumppqseed(), seed)
 
-        self.log.info("Restore from descriptors with private keys, PQ seed derived from the wallet key")
+        self.log.info("Restore from descriptors with private keys, PQ seed derived from the master key")
         wd = self.restore_into(b, "fromkey", active)
         assert_equal(wd.dumppqseed(), seed)
         assert_equal(self.state(wd), ref)
@@ -207,7 +208,7 @@ class WalletPQRestoreTest(BitcoinTestFramework):
         keyset = lambda w: (w.listpqunspent()["balance"], sorted((u["txid"], u["vout"]) for u in w.listpqunspent()["unspent"]))
         assert_equal(keyset(wk), keyset(wa))
 
-        self.log.info("A single private key restores its coins; the PQ seed then comes from an explicit backup")
+        self.log.info("A single private key has no master key: it restores its normal coins and the PQ seed comes from an explicit backup")
         key = ECKey()
         key.generate()
         wif = bytes_to_wif(key.get_bytes(), True)
@@ -221,6 +222,10 @@ class WalletPQRestoreTest(BitcoinTestFramework):
         res = wsk.importdescriptors([{"desc": descsum_create(f"wpkh({wif})"), "timestamp": 0}])
         assert res[0]["success"], res
         assert_equal(wsk.getbalance(), Decimal(1))
+        a.createwallet(wallet_name="single2", blank=True)
+        wsk2 = a.get_wallet_rpc("single2")
+        wsk2.importdescriptors([{"desc": descsum_create(f"wpkh({wif})"), "timestamp": 0}])
+        assert_raises_rpc_error(-4, "no master key", wsk2.importpqseed)
         wsk.importpqseed(seed)
         wsk.rescanblockchain(0)
         assert_equal(wsk.dumppqseed(), seed)

@@ -7,6 +7,7 @@
 #include <chainparams.h>
 #include <crypto/hmac_sha256.h>
 #include <hash.h>
+#include <key_io.h>
 #include <policy/policy.h>
 #include <random.h>
 #include <script/interpreter.h>
@@ -21,6 +22,7 @@
 #include <wallet/walletdb.h>
 
 #include <algorithm>
+#include <cctype>
 #include <set>
 
 namespace wallet {
@@ -197,22 +199,30 @@ uint32_t FirstUnusedIndex(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet
 } // namespace
 
 namespace {
-// The PQ seed follows from the private key at index 0 of the active native segwit descriptor, so a wallet restored from its
-// mnemonic or extended private key finds its PQ coins again without a separate backup.
+// The PQ seed follows from the master key of the active native segwit descriptor: a hardened child at m/2'/0'
+// (EIP-2, derivation version 0), independent of coin type and account, so no key that appears on the chain leads to it. A wallet restored from its mnemonic
+// or master extended private key finds its PQ coins again without a separate backup. Without a master key there is no seed.
 std::optional<CKeyingMaterial> SeedOfManager(DescriptorScriptPubKeyMan* spkm) EXCLUSIVE_LOCKS_REQUIRED(!spkm->cs_desc_man)
 {
-    LOCK(spkm->cs_desc_man);
-    const WalletDescriptor wd = spkm->GetWalletDescriptor();
-    if (!wd.descriptor) return std::nullopt;
-    std::vector<CScript> scripts;
-    FlatSigningProvider out;
-    if (!wd.descriptor->ExpandFromCache(0, wd.cache, scripts, out) && !wd.descriptor->Expand(0, DUMMY_SIGNING_PROVIDER, scripts, out)) return std::nullopt;
-    for (const auto& [keyid, pubkey] : out.pubkeys) {
-        const auto provider = spkm->GetSigningProvider(pubkey);
-        CKey key;
-        if (!provider || !provider->GetKey(keyid, key)) continue;
-        const auto mac = HmacSha256(Str("ElektronNet/DOA-PQ/v2/wallet-key"), std::span<const unsigned char>{UCharCast(key.data()), key.size()});
-        return CKeyingMaterial(mac.begin(), mac.end());
+    std::string desc;
+    if (!spkm->GetDescriptorString(desc, /*priv=*/true)) return std::nullopt;
+    std::string token;
+    desc.push_back(')');
+    for (const char c : desc) {
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            token.push_back(c);
+            continue;
+        }
+        if (token.size() >= 100) {
+            CExtKey master = DecodeExtKey(token);
+            if (master.key.IsValid() && master.nDepth == 0) {
+                CExtKey k1, k2;
+                if (!master.Derive(k1, 2 | 0x80000000U) || !k1.Derive(k2, 0x80000000U)) return std::nullopt;
+                const auto mac = HmacSha256(Str("ElektronNet/DOA-PQ/v2/master-key"), std::span<const unsigned char>{UCharCast(k2.key.data()), k2.key.size()});
+                return CKeyingMaterial(mac.begin(), mac.end());
+            }
+        }
+        token.clear();
     }
     return std::nullopt;
 }
@@ -236,12 +246,9 @@ util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> s
 
     CKeyingMaterial seed;
     if (seed_in.empty()) {
-        if (auto derived = WalletDerivedSeed(wallet)) {
-            seed = std::move(*derived);
-        } else {
-            seed.resize(PQ_SEED_SIZE);
-            GetStrongRandBytes(seed);
-        }
+        auto derived = WalletDerivedSeed(wallet);
+        if (!derived) return util::Error{Untranslated("This wallet has no master key to derive a PQ seed from. Import a PQ seed with importpqseed <seed>")};
+        seed = std::move(*derived);
     } else {
         seed.assign(seed_in.begin(), seed_in.end());
     }
@@ -525,40 +532,4 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
     return PQSendResult{tx, fee, standby};
 }
 
-} // namespace wallet
-
-namespace wallet {
-std::vector<PQSeedCandidate> PQSeedCandidates(CWallet& wallet)
-{
-    LOCK(wallet.cs_wallet);
-    std::vector<PQSeedCandidate> result;
-    const auto* active = wallet.GetScriptPubKeyMan(OutputType::BECH32, /*internal=*/false);
-    for (auto* spk : wallet.GetAllScriptPubKeyMans()) {
-        auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(spk);
-        if (!spkm) continue;
-        std::string desc;
-        {
-            LOCK(spkm->cs_desc_man);
-            const WalletDescriptor wd = spkm->GetWalletDescriptor();
-            if (!wd.descriptor || !wd.descriptor->IsRange()) continue;
-            desc = wd.descriptor->ToString();
-        }
-        // only the receive chain counts, an inactive change chain is not known as internal to the wallet, so the path decides
-        if (desc.rfind("wpkh(", 0) != 0 || desc.find("/0/*") == std::string::npos) continue;
-        const auto seed = SeedOfManager(spkm);
-        if (!seed) continue;
-        const auto pos = desc.find("/84h/");
-        std::string path = "unknown";
-        if (pos != std::string::npos) {
-            const auto end = desc.find("/*", pos);
-            path = desc.substr(pos + 1, end == std::string::npos ? std::string::npos : end - pos - 1);
-        }
-        const bool is_active = spk == active;
-        const bool duplicate = std::any_of(result.begin(), result.end(), [&](const PQSeedCandidate& c) { return c.seed == *seed; });
-        if (duplicate) continue;
-        PQSeedCandidate cand{path, is_active, *seed};
-        if (is_active) result.insert(result.begin(), std::move(cand)); else result.push_back(std::move(cand));
-    }
-    return result;
-}
 } // namespace wallet

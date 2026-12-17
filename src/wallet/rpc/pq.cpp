@@ -40,9 +40,9 @@ RPCMethod getnewpqaddress()
 RPCMethod importpqseed()
 {
     return RPCMethod{"importpqseed",
-        "Sets up the PQ seed of a wallet that has none and derives the lookahead window. Without a seed it follows from the wallet key, so a wallet restored from its mnemonic or private key finds its PQ coins again. Run rescanblockchain afterwards.\n",
+        "Sets up the PQ seed of a wallet that has none and derives the lookahead window. Without a seed it follows from the master key of the wallet (a hardened child at m/2h/0h), so a wallet restored from its mnemonic or master extended private key finds its PQ coins again. A wallet without a master key cannot derive one and needs an explicit seed. Run rescanblockchain afterwards.\n",
         {
-            {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "A 32-byte seed as hex, default: derived from the wallet key."},
+            {"seed", RPCArg::Type::STR_HEX, RPCArg::Optional::OMITTED, "A 32-byte seed as hex, default: derived from the master key of the wallet."},
             {"lookahead", RPCArg::Type::NUM, RPCArg::Default{int(PQ_DEFAULT_LOOKAHEAD)}, "Number of addresses to derive ahead."},
         },
         RPCResult{RPCResult::Type::NONE, "", ""},
@@ -69,39 +69,6 @@ RPCMethod importpqseed()
         if (!pwallet->ScanUTXOSet(scan_error)) throw JSONRPCError(RPC_WALLET_ERROR, scan_error.original);
     }
     return UniValue::VNULL;
-},
-    };
-}
-
-RPCMethod listpqseeds()
-{
-    return RPCMethod{"listpqseeds",
-        "Lists the PQ seeds that follow from the wallet keys, the active receive chain first. Older wallets may hold coins under the seed of the key with coin type 0.\n"
-        "Anyone holding a seed can spend all PQ outputs of it.\n",
-        {},
-        RPCResult{RPCResult::Type::ARR, "", "", {
-            {RPCResult::Type::OBJ, "", "", {
-                {RPCResult::Type::STR, "path", "Derivation path of the receive chain, for example 84h/1370h/0h/0"},
-                {RPCResult::Type::BOOL, "active", "Whether this is the active receive chain"},
-                {RPCResult::Type::STR_HEX, "seed", "The seed"},
-            }},
-        }},
-        RPCExamples{HelpExampleCli("listpqseeds", "")},
-        [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
-{
-    const std::shared_ptr<CWallet> pwallet = GetWalletForJSONRPCRequest(request);
-    if (!pwallet) return UniValue::VNULL;
-    LOCK(pwallet->cs_wallet);
-    EnsureWalletIsUnlocked(*pwallet);
-    UniValue out(UniValue::VARR);
-    for (const auto& c : PQSeedCandidates(*pwallet)) {
-        UniValue o(UniValue::VOBJ);
-        o.pushKV("path", c.path);
-        o.pushKV("active", c.active);
-        o.pushKV("seed", HexStr(c.seed));
-        out.push_back(std::move(o));
-    }
-    return out;
 },
     };
 }

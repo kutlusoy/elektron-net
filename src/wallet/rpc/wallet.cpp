@@ -913,7 +913,6 @@ RPCMethod listunspent();
 RPCMethod getnewpqaddress();
 RPCMethod importpqseed();
 RPCMethod dumppqseed();
-RPCMethod listpqseeds();
 RPCMethod listpqunspent();
 RPCMethod sendpq();
 RPCMethod walletpassphrase();
@@ -1008,7 +1007,6 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &getnewpqaddress},
         {"wallet", &importpqseed},
         {"wallet", &dumppqseed},
-        {"wallet", &listpqseeds},
         {"wallet", &listpqunspent},
         {"wallet", &sendpq},
         {"wallet", &walletpassphrase},

@@ -106,16 +106,6 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
                                   const CFeeRate& feerate, bool subtract_fee_from_first,
                                   const std::vector<COutPoint>* only_coins = nullptr, bool commit = true);
 
-/** A PQ seed that follows from the private key at index 0 of a receive chain of the wallet, for example 84h/1370h/0h/0 or 84h/0h/0h/0. */
-struct PQSeedCandidate {
-    std::string path;
-    bool active;
-    CKeyingMaterial seed;
-};
-
-/** All seeds the wallet keys lead to, the active receive chain first. Needs an unlocked wallet. */
-std::vector<PQSeedCandidate> PQSeedCandidates(CWallet& wallet);
-
 } // namespace wallet
 
 #endif // ELEKTRON_WALLET_PQ_WALLET_H
