@@ -7,9 +7,10 @@
 #define BITCOIN_SCRIPT_INTERPRETER_H
 
 #include <consensus/amount.h>
+#include <crypto/pq/pq_sigs.h>
 #include <hash.h>
 #include <primitives/transaction.h>
-#include <script/script_error.h> // IWYU pragma: export
+#include <script/script_error.h>
 #include <script/verify_flags.h> // IWYU pragma: export
 #include <span.h>
 #include <uint256.h>
@@ -145,6 +146,12 @@ enum class script_verify_flag_name : uint8_t {
     // Making unknown public key versions (in BIP 342 scripts) non-standard
     SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE,
 
+    // EIP-2 (DOA-PQ): enforce native witness v2 40-byte programs.
+    SCRIPT_VERIFY_PQ,
+
+    // EIP-2 (DOA-PQ): the standby suite (SLH-DSA-SHA2-128s) is the only authorized suite instead of ML-DSA-44.
+    SCRIPT_VERIFY_PQ_STANDBY,
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -181,7 +188,17 @@ struct PrecomputedTransactionData
     //! Whether m_spent_outputs is initialized.
     bool m_spent_outputs_ready = false;
 
+    //! Genesis hash of the chain being validated, committed by PQ outputs. Set by validation.
+    uint256 m_pq_genesis_hash;
+    bool m_pq_genesis_ready = false;
+
     PrecomputedTransactionData() = default;
+
+    void SetPQGenesis(const uint256& genesis_hash)
+    {
+        m_pq_genesis_hash = genesis_hash;
+        m_pq_genesis_ready = true;
+    }
 
     /** Initialize this PrecomputedTransactionData with transaction data.
      *
@@ -237,6 +254,7 @@ struct ScriptExecutionData
 static constexpr size_t WITNESS_V0_SCRIPTHASH_SIZE = 32;
 static constexpr size_t WITNESS_V0_KEYHASH_SIZE = 20;
 static constexpr size_t WITNESS_V1_TAPROOT_SIZE = 32;
+static constexpr size_t WITNESS_V2_PQ_SIZE = 40;
 
 static constexpr uint8_t TAPROOT_LEAF_MASK = 0xfe;
 static constexpr uint8_t TAPROOT_LEAF_TAPSCRIPT = 0xc0;
@@ -281,6 +299,12 @@ public:
 
     virtual bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const
     {
+        return false;
+    }
+
+    virtual bool CheckPQ(pq::Suite suite, std::span<const unsigned char> program, std::span<const std::vector<unsigned char>> items, ScriptError* serror = nullptr) const
+    {
+        if (serror) *serror = SCRIPT_ERR_PQ_SIG;
         return false;
     }
 
@@ -329,6 +353,7 @@ public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, const PrecomputedTransactionData& txdataIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(&txdataIn) {}
     bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override;
     bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override;
+    bool CheckPQ(pq::Suite suite, std::span<const unsigned char> program, std::span<const std::vector<unsigned char>> items, ScriptError* serror = nullptr) const override;
     bool CheckLockTime(const CScriptNum& nLockTime) const override;
     bool CheckSequence(const CScriptNum& nSequence) const override;
 };
@@ -352,6 +377,11 @@ public:
     bool CheckSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override
     {
         return m_checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror);
+    }
+
+    bool CheckPQ(pq::Suite suite, std::span<const unsigned char> program, std::span<const std::vector<unsigned char>> items, ScriptError* serror = nullptr) const override
+    {
+        return m_checker.CheckPQ(suite, program, items, serror);
     }
 
     bool CheckLockTime(const CScriptNum& nLockTime) const override

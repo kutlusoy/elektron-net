@@ -179,6 +179,14 @@ struct Params {
      * chain, wallets refuse to pay to such addresses (see PQPaymentsAllowed). */
     int PQActivationHeight = -1;
     int PQActivationConfirmations = 6;
+    /** EIP-2 (DOA-PQ): height from which the standby suite (SLH-DSA-SHA2-128s) is the
+     * only authorized suite for PQ outputs, replacing ML-DSA-44. -1 = never. Enabling the
+     * standby path is a relaxation relative to older nodes (hard fork), so it needs
+     * the lead time and coordination described in the EIP. */
+    int PQStandbyHeight = -1;
+    /** Whether native PQ outputs are enforced when validating a block at this height. */
+    bool PQEnforcedAt(int height) const { return PQActivationHeight >= 0 && height >= PQActivationHeight; }
+    bool PQStandbyAt(int height) const { return PQEnforcedAt(height) && PQStandbyHeight >= 0 && height >= PQStandbyHeight; }
     bool PQPaymentsAllowed(int tip_height) const
     {
         return PQActivationHeight >= 0 &&

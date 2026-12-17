@@ -54,6 +54,14 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
         options.pq_activation_height = *height;
     }
 
+    if (const auto arg{args.GetArg("-testpqstandbyheight")}) {
+        const auto height{ToIntegral<int32_t>(*arg)};
+        if (!height || *height < 0 || *height > std::numeric_limits<int>::max() - 1000) {
+            throw std::runtime_error(strprintf("Invalid height value (%s) for -testpqstandbyheight=height.", *arg));
+        }
+        options.pq_standby_height = *height;
+    }
+
     if (const auto arg{args.GetArg("-testmandatoryprunedepth")}) {
         const auto depth{ToIntegral<uint32_t>(*arg)};
         if (!depth || *depth < 1 || *depth > 100'000'000) {

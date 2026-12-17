@@ -212,7 +212,7 @@ static bool CheckSigopsBIP54(const CTransaction& tx, const CCoinsViewCache& inpu
  *
  * We also check the total number of non-witness sigops across the whole transaction, as per BIP54.
  */
-TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoinsViewCache& mapInputs)
+TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoinsViewCache& mapInputs, bool pq_enforced)
 {
     TxValidationState state;
     if (tx.IsCoinBase()) {
@@ -233,6 +233,11 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
             state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs", strprintf("input %u script unknown", i));
             return state;
         } else if (whichType == TxoutType::WITNESS_UNKNOWN) {
+            // EIP-2 (DOA-PQ): once enforced, native witness v2 programs of 40 bytes are standard to spend.
+            if (pq_enforced && prev.scriptPubKey.size() == 2 + WITNESS_V2_PQ_SIZE && prev.scriptPubKey[0] == OP_2 &&
+                prev.scriptPubKey[1] == WITNESS_V2_PQ_SIZE) {
+                continue;
+            }
             // WITNESS_UNKNOWN failures are typically also caught with a policy
             // flag in the script interpreter, but it can be helpful to catch
             // this type of NONSTANDARD transaction earlier in transaction

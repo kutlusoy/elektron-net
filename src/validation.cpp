@@ -41,6 +41,7 @@
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <random.h>
+#include <script/pq.h>
 #include <script/script.h>
 #include <script/sigcache.h>
 #include <signet.h>
@@ -893,7 +894,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     }
 
     if (m_pool.m_opts.require_standard) {
-        state = ValidateInputsStandardness(tx, m_view);
+        state = ValidateInputsStandardness(tx, m_view, /*pq_enforced=*/m_active_chainstate.m_chainman.GetConsensus().PQEnforcedAt(m_active_chainstate.m_chain.Height() + 1));
         if (state.IsInvalid()) {
             return false;
         }
@@ -1138,7 +1139,9 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    constexpr script_verify_flags scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+    const int next_height{m_active_chainstate.m_chain.Height() + 1};
+    const script_verify_flags scriptVerifyFlags{STANDARD_SCRIPT_VERIFY_FLAGS | PQScriptFlags(m_active_chainstate.m_chainman.GetConsensus(), next_height)};
+    ws.m_precomputed_txdata.SetPQGenesis(m_active_chainstate.m_chainman.GetConsensus().hashGenesisBlock);
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
@@ -1178,6 +1181,8 @@ bool MemPoolAccept::ConsensusScriptChecks(const ATMPArgs& args, Workspace& ws)
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
     script_verify_flags currentBlockScriptVerifyFlags{GetBlockScriptFlags(*m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    currentBlockScriptVerifyFlags &= ~(SCRIPT_VERIFY_PQ | SCRIPT_VERIFY_PQ_STANDBY);
+    currentBlockScriptVerifyFlags |= PQScriptFlags(m_active_chainstate.m_chainman.GetConsensus(), m_active_chainstate.m_chain.Height() + 1);
     if (!CheckInputsFromMempoolAndCache(tx, state, m_view, m_pool, currentBlockScriptVerifyFlags,
                                         ws.m_precomputed_txdata, m_active_chainstate.CoinsTip(), GetValidationCache())) {
         LogError("BUG! PLEASE REPORT THIS! CheckInputScripts failed against latest-block but not STANDARD flags %s, %s", hash.ToString(), state.ToString());
@@ -2289,6 +2294,14 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
     return fClean ? DISCONNECT_OK : DISCONNECT_UNCLEAN;
 }
 
+script_verify_flags PQScriptFlags(const Consensus::Params& params, int height)
+{
+    script_verify_flags flags{};
+    if (params.PQEnforcedAt(height)) flags |= SCRIPT_VERIFY_PQ;
+    if (params.PQStandbyAt(height)) flags |= SCRIPT_VERIFY_PQ_STANDBY;
+    return flags;
+}
+
 script_verify_flags GetBlockScriptFlags(const CBlockIndex& block_index, const ChainstateManager& chainman)
 {
     const Consensus::Params& consensusparams = chainman.GetConsensus();
@@ -2326,6 +2339,8 @@ script_verify_flags GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
     if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_SEGWIT)) {
         flags |= SCRIPT_VERIFY_NULLDUMMY;
     }
+
+    flags |= PQScriptFlags(consensusparams, block_index.nHeight);
 
     return flags;
 }
@@ -2988,6 +3003,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // doesn't invalidate pointers into the vector, and keep txsdata in scope
     // for as long as `control`.
     std::vector<PrecomputedTransactionData> txsdata(block.vtx.size());
+    for (auto& txdata : txsdata) txdata.SetPQGenesis(m_chainman.GetConsensus().hashGenesisBlock);
     std::optional<CCheckQueueControl<CScriptCheck>> control;
     if (auto& queue = m_chainman.GetCheckQueue(); queue.HasThreads() && fScriptChecks) control.emplace(queue);
 
@@ -3446,6 +3462,25 @@ void Chainstate::UpdateTip(const CBlockIndex* pindexNew)
   * disconnectpool (note that the caller is responsible for mempool consistency
   * in any case).
   */
+void Chainstate::EvictPQSpendsAtBoundary(int validated_height)
+{
+    AssertLockHeld(cs_main);
+    AssertLockHeld(m_mempool->cs);
+    const CBlockIndex* tip{m_chain.Tip()};
+    if (!tip) return;
+    const Consensus::Params& params{m_chainman.GetConsensus()};
+    if (PQScriptFlags(params, validated_height) == PQScriptFlags(params, tip->nHeight + 1)) return;
+    const CCoinsViewCache& coins{CoinsTip()};
+    m_mempool->removeForReorg(m_chain, [&](CTxMemPool::txiter it) {
+        for (const CTxIn& in : it->GetTx().vin) {
+            const Coin& coin{coins.AccessCoin(in.prevout)};
+            const CScript& spk{coin.out.scriptPubKey};
+            if (!coin.IsSpent() && spk.size() == 2 + pq::PROGRAM_SIZE && spk[0] == OP_2 && spk[1] == pq::PROGRAM_SIZE) return true;
+        }
+        return false;
+    });
+}
+
 bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTransactions* disconnectpool)
 {
     AssertLockHeld(cs_main);
@@ -3503,6 +3538,7 @@ bool Chainstate::DisconnectTip(BlockValidationState& state, DisconnectedBlockTra
     m_chainman.UpdateIBDStatus();
 
     UpdateTip(pindexDelete->pprev);
+    if (m_mempool) EvictPQSpendsAtBoundary(/*validated_height=*/pindexDelete->nHeight + 1);
     // Let wallets know transactions went from 1-confirmed to
     // 0-confirmed or conflicted:
     if (m_chainman.m_options.signals) {
@@ -3612,6 +3648,7 @@ bool Chainstate::ConnectTip(
     m_chain.SetTip(*pindexNew);
     m_chainman.UpdateIBDStatus();
     UpdateTip(pindexNew);
+    if (m_mempool) EvictPQSpendsAtBoundary(/*validated_height=*/pindexNew->nHeight);
 
     const auto time_6{SteadyClock::now()};
     m_chainman.time_post_connect += time_6 - time_5;

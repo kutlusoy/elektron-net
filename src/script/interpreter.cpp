@@ -9,6 +9,7 @@
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
 #include <pubkey.h>
+#include <script/pq.h>
 #include <script/script.h>
 #include <tinyformat.h>
 #include <uint256.h>
@@ -1415,8 +1416,10 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
     bool uses_bip341_taproot = force;
     for (size_t inpos = 0; inpos < txTo.vin.size() && !(uses_bip143_segwit && uses_bip341_taproot); ++inpos) {
         if (!txTo.vin[inpos].scriptWitness.IsNull()) {
-            if (m_spent_outputs_ready && m_spent_outputs[inpos].scriptPubKey.size() == 2 + WITNESS_V1_TAPROOT_SIZE &&
-                m_spent_outputs[inpos].scriptPubKey[0] == OP_1) {
+            const bool is_pq = m_spent_outputs_ready && m_spent_outputs[inpos].scriptPubKey.size() == 2 + WITNESS_V2_PQ_SIZE &&
+                m_spent_outputs[inpos].scriptPubKey[0] == OP_2 && m_spent_outputs[inpos].scriptPubKey[1] == WITNESS_V2_PQ_SIZE;
+            if (is_pq || (m_spent_outputs_ready && m_spent_outputs[inpos].scriptPubKey.size() == 2 + WITNESS_V1_TAPROOT_SIZE &&
+                m_spent_outputs[inpos].scriptPubKey[0] == OP_1)) {
                 // Treat every witness-bearing spend with 34-byte scriptPubKey that starts with OP_1 as a Taproot
                 // spend. This only works if spent_outputs was provided as well, but if it wasn't, actual validation
                 // will fail anyway. Note that this branch may trigger for scriptPubKeys that aren't actually segwit
@@ -1742,6 +1745,31 @@ bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<cons
 }
 
 template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckPQ(pq::Suite suite, std::span<const unsigned char> program, std::span<const std::vector<unsigned char>> items, ScriptError* serror) const
+{
+    const auto fail = [&](ScriptError err) {
+        if (serror) *serror = err;
+        return false;
+    };
+    assert(program.size() == pq::PROGRAM_SIZE);
+    if (!txdata || !txdata->m_pq_genesis_ready) return fail(SCRIPT_ERR_PQ_SIG);
+    const pq::Genesis g = pq::GenesisBytes(txdata->m_pq_genesis_hash);
+    if (const ScriptError err = pq::CheckWitnessShape(suite, g, program, items); err != SCRIPT_ERR_OK) return fail(err);
+
+    // Inner digest: BIP341 key-path SIGHASH_DEFAULT without annex.
+    ScriptExecutionData execdata;
+    execdata.m_annex_init = true;
+    execdata.m_annex_present = false;
+    uint256 inner;
+    if (!SignatureHashSchnorr(inner, execdata, *txTo, nIn, SIGHASH_DEFAULT, SigVersion::TAPROOT, *txdata, m_mdb)) {
+        return fail(SCRIPT_ERR_PQ_SIG);
+    }
+    const uint256 msg = pq::SigMessage(suite, g, inner);
+    if (!pq::Verify(suite, items[0], msg, items[1])) return fail(SCRIPT_ERR_PQ_SIG);
+    return true;
+}
+
+template <class T>
 bool GenericTransactionSignatureChecker<T>::CheckLockTime(const CScriptNum& nLockTime) const
 {
     // There are two kinds of nLockTime: lock-by-blockheight
@@ -1987,6 +2015,13 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             }
             return set_success(serror);
         }
+    } else if (witversion == 2 && program.size() == WITNESS_V2_PQ_SIZE && !is_p2sh && (flags & SCRIPT_VERIFY_PQ)) {
+        // EIP-2 (DOA-PQ): the authorized suite is selected by the height-based flag, never by the witness.
+        const pq::Suite suite = (flags & SCRIPT_VERIFY_PQ_STANDBY) ? pq::Suite::SLH_DSA_SHA2_128S : pq::Suite::ML_DSA_44;
+        if (!checker.CheckPQ(suite, program, stack, serror)) {
+            return false; // serror is set
+        }
+        return set_success(serror);
     } else if (!is_p2sh && CScript::IsPayToAnchor(witversion, program)) {
         return true;
     } else {
