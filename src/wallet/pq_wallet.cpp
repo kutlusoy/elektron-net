@@ -266,11 +266,23 @@ util::Result<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCKS
 }
 } // namespace
 
-util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> seed_in, uint32_t lookahead)
+util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> seed_in, uint32_t lookahead, bool request_recovery)
 {
     LOCK(wallet.cs_wallet);
     if (wallet.IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS)) return util::Error{Untranslated("Private keys are disabled for this wallet")};
-    if (wallet.m_pq.has_seed) return util::Error{Untranslated("This wallet already has a PQ seed")};
+    if (wallet.m_pq.has_seed) {
+        if (request_recovery && wallet.m_pq.recovery_pending) {
+            if (!seed_in.empty()) {
+                CKeyingMaterial existing;
+                if (!GetSeed(wallet, existing)) return util::Error{Untranslated("Please enter the wallet passphrase with walletpassphrase first")};
+                if (existing.size() != seed_in.size() || !std::equal(existing.begin(), existing.end(), seed_in.begin())) {
+                    return util::Error{Untranslated("This wallet has a different PQ seed with a pending recovery")};
+                }
+            }
+            return {};
+        }
+        return util::Error{Untranslated("This wallet already has a PQ seed")};
+    }
     if (wallet.HasEncryptionKeys() && wallet.IsLocked()) return util::Error{Untranslated("Please enter the wallet passphrase with walletpassphrase first")};
     if (!seed_in.empty() && seed_in.size() != PQ_SEED_SIZE) return util::Error{Untranslated("The PQ seed must be 32 bytes")};
     if (lookahead == 0 || lookahead > PQ_MAX_LOOKAHEAD) return util::Error{Untranslated("lookahead out of range")};
@@ -293,7 +305,8 @@ util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> s
     const PQNewPrograms window = DeriveWindow(wallet, deriver, 0, lookahead);
     // seed, first window and next index are written together: a failure leaves a wallet without seed, and the import can be repeated
     auto res = PersistAtomically(wallet, window, 0, [&](WalletBatch& batch) {
-        return encrypted ? batch.WritePQSeed(true, crypted) : batch.WritePQSeed(false, std::vector<unsigned char>(seed.begin(), seed.end()));
+        const bool seed_ok = encrypted ? batch.WritePQSeed(true, crypted) : batch.WritePQSeed(false, std::vector<unsigned char>(seed.begin(), seed.end()));
+        return seed_ok && (!request_recovery || batch.WritePQRecovery(true));
     });
     if (!res) return res;
     wallet.m_pq.seed_crypted = encrypted;
@@ -303,6 +316,7 @@ util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> s
         wallet.m_pq.seed_plain = seed;
     }
     wallet.m_pq.has_seed = true;
+    if (request_recovery) wallet.m_pq.recovery_pending = true;
     return {};
 }
 
@@ -315,22 +329,22 @@ PQRecoverer::PQRecoverer(CWallet& wallet) : m_wallet(wallet)
     m_deriver = std::make_unique<PQDeriver>(seed, ChainGenesis());
 }
 
-bool PQRecoverer::Claim(const CScript& script)
+PQRecoverer::Result PQRecoverer::Claim(const CScript& script)
 {
     AssertLockHeld(m_wallet.cs_wallet);
-    if (!m_deriver) return false;
+    if (!m_deriver) return Result::FOREIGN;
     const auto program = ProgramOf(script);
-    if (program.empty() || m_wallet.m_pq.programs.count(program)) return false;
+    if (program.empty() || m_wallet.m_pq.programs.count(program)) return Result::FOREIGN;
     uint64_t index{0};
     for (size_t i = 0; i < 6; ++i) index = (index << 8) | program[i];
-    if (index > std::numeric_limits<uint32_t>::max()) return false;
+    if (index > std::numeric_limits<uint32_t>::max()) return Result::FOREIGN;
     const auto locator = m_deriver->Locator(index);
-    if (!std::equal(locator.begin(), locator.end(), program.begin())) return false;
-    if (m_deriver->Derive(index).program != program) return false;
+    if (!std::equal(locator.begin(), locator.end(), program.begin())) return Result::FOREIGN;
+    if (m_deriver->Derive(index).program != program) return Result::FOREIGN;
     PQNewPrograms add;
     add.entries.emplace_back(static_cast<uint32_t>(index), program);
     // next_index stays: a recovered output is not a handed-out address, FirstUnusedIndex accounts for it through the wallet transactions
-    return static_cast<bool>(PersistAtomically(m_wallet, add, std::nullopt));
+    return PersistAtomically(m_wallet, add, std::nullopt) ? Result::RECOVERED : Result::FAILED;
 }
 
 util::Result<CKeyingMaterial> PQGetSeed(CWallet& wallet)

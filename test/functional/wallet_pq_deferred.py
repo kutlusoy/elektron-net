@@ -9,7 +9,7 @@ UTXO scans and completes once the node has a synced UTXO set.
 """
 from test_framework.segwit_addr import encode_segwit_address
 from test_framework.test_framework import BitcoinTestFramework
-from test_framework.util import assert_equal
+from test_framework.util import assert_equal, assert_raises_rpc_error
 
 from wallet_pq_vectors import model_program
 
@@ -49,6 +49,9 @@ class WalletPQDeferredTest(BitcoinTestFramework):
         self.log.info("Import the seed on a node that has no chain yet: the recovery is pending")
         b.createwallet(wallet_name="w", blank=True)
         b.get_wallet_rpc("w").importpqseed(SEED.hex())
+        self.log.info("Importing again resumes the pending recovery, a different seed is refused")
+        b.get_wallet_rpc("w").importpqseed(SEED.hex())
+        assert_raises_rpc_error(-4, "different PQ seed", b.get_wallet_rpc("w").importpqseed, "11" * 32)
 
         self.log.info("Restart before the recovery can run, with scans that always stop early")
         self.restart_node(1, PQ_ARGS + ["-testutxoscanlimit=1"])

@@ -2042,12 +2042,20 @@ bool CWallet::ScanUTXOSet(bilingual_str& error)
     size_t pq_claimed{0};
     uint64_t visited{0};
     bool test_interrupted{false};
+    bool pq_write_failed{false};
     chain().forEachCoin([&](const COutPoint& outpoint, const Coin& coin) {
         if (m_test_utxo_scan_limit > 0 && visited++ >= m_test_utxo_scan_limit) {
             test_interrupted = true;
             return false;
         }
-        if (pq_recoverer.Usable() && pq_recoverer.Claim(coin.out.scriptPubKey)) ++pq_claimed;
+        if (pq_recoverer.Usable()) {
+            const auto claim = pq_recoverer.Claim(coin.out.scriptPubKey);
+            if (claim == PQRecoverer::Result::FAILED) {
+                pq_write_failed = true;
+                return false;
+            }
+            if (claim == PQRecoverer::Result::RECOVERED) ++pq_claimed;
+        }
         if (CreditUTXOFromChain(outpoint, coin)) {
             ++credited;
             in_utxo_set.insert(outpoint);
@@ -2056,6 +2064,11 @@ bool CWallet::ScanUTXOSet(bilingual_str& error)
     });
 
     WalletLogPrintf("UTXO scan credited %zu outputs (%zu PQ programs recovered beyond the lookahead)\n", credited, pq_claimed);
+    if (pq_write_failed) {
+        RefreshAllTXOs();
+        error = Untranslated("Failed to store a recovered PQ output, the recovery stays pending and will be repeated");
+        return false;
+    }
     if (test_interrupted || chain().shutdownRequested()) {
         RefreshAllTXOs();
         error = Untranslated("UTXO scan interrupted by a shutdown request, it will be repeated");

@@ -60,15 +60,12 @@ RPCMethod importpqseed()
     EnsureWalletIsUnlocked(*pwallet);
     const uint32_t lookahead = request.params[1].isNull() ? PQ_DEFAULT_LOOKAHEAD : request.params[1].getInt<uint32_t>();
     if (!seed.empty() && seed.size() != PQ_SEED_SIZE) throw JSONRPCError(RPC_INVALID_PARAMETER, "seed must be 32 bytes");
-    auto res = PQSetupSeed(*pwallet, seed, lookahead);
+    // a node that cannot rescan old blocks (pruned or still syncing) recovers from the UTXO set, the request is stored with the seed
+    const bool defer = WITH_LOCK(pwallet->cs_wallet, return pwallet->chain().havePruned() || pwallet->chain().isInitialBlockDownload());
+    auto res = PQSetupSeed(*pwallet, seed, lookahead, defer);
     if (!res) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(res).original);
-    // A pruned node cannot rescan old blocks, so the PQ outputs are credited from the current UTXO set
     LOCK(pwallet->cs_wallet);
-    if (pwallet->chain().havePruned() || pwallet->chain().isInitialBlockDownload()) {
-        // persisted before the scan: an interrupted scan, a restart or the initial block download cannot lose the request
-        WalletBatch batch(pwallet->GetDatabase());
-        if (!batch.WritePQRecovery(true)) throw JSONRPCError(RPC_WALLET_ERROR, "Failed to store the pending PQ recovery");
-        pwallet->m_pq.recovery_pending = true;
+    if (defer) {
         pwallet->m_utxo_scan_needs_retry_after_snapshot = true;
         if (!pwallet->chain().isInitialBlockDownload()) {
             bilingual_str scan_error;

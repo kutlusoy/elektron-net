@@ -71,8 +71,9 @@ public:
 
 bool PQHasSeed(const CWallet& wallet);
 
+/** With `request_recovery` the pending recovery flag is written in the same transaction as seed, window and index. A wallet whose earlier import left a recovery pending resumes it without replacing the seed. */
 /** Stores a seed (generated when `seed` is empty) and derives the lookahead window. */
-util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> seed, uint32_t lookahead);
+util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> seed, uint32_t lookahead, bool request_recovery = false);
 
 /** Exports the seed. Requires an unlocked wallet. */
 util::Result<CKeyingMaterial> PQGetSeed(CWallet& wallet);
@@ -95,8 +96,9 @@ public:
     /** Usable only if the wallet has a seed and (when encrypted) is unlocked. */
     explicit PQRecoverer(CWallet& wallet);
     bool Usable() const { return m_deriver != nullptr; }
-    /** True if the script is a program of this wallet that was newly registered, false if foreign, already known or on a write failure. */
-    bool Claim(const CScript& script) EXCLUSIVE_LOCKS_REQUIRED(m_wallet.cs_wallet);
+    enum class Result { FOREIGN, RECOVERED, FAILED };
+    /** FOREIGN: not an output of this wallet (or already known). RECOVERED: verified and stored. FAILED: verified as ours but the write failed, never a negative ownership result. */
+    Result Claim(const CScript& script) EXCLUSIVE_LOCKS_REQUIRED(m_wallet.cs_wallet);
 };
 
 /** Called from CWallet::EncryptWallet with the plain master key. */
