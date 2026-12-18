@@ -98,7 +98,7 @@ public:
     bool Usable() const { return m_deriver != nullptr; }
     enum class Result { FOREIGN, RECOVERED, FAILED };
     /** FOREIGN: not an output of this wallet (or already known). RECOVERED: verified and stored. FAILED: verified as ours but the write failed, never a negative ownership result. */
-    Result Claim(const CScript& script) EXCLUSIVE_LOCKS_REQUIRED(m_wallet.cs_wallet);
+    Result Claim(const CScript& script);
 };
 
 /** Called from CWallet::EncryptWallet with the plain master key. */
