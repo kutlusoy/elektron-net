@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -39,6 +40,8 @@ struct PQWalletData {
     std::vector<unsigned char> seed_crypted_data;
     CKeyingMaterial seed_plain;
     uint32_t next_index{0};
+    /** Set by a seed import that could not be completed from the UTXO set yet. Survives restarts, cleared by a completed scan. */
+    bool recovery_pending{false};
     std::map<std::vector<unsigned char>, uint32_t> programs; // 40-byte program -> index
 };
 
@@ -79,6 +82,22 @@ util::Result<CTxDestination> PQGetNewDestination(CWallet& wallet, const std::str
 
 /** True if the script is a PQ program derived by this wallet. */
 bool PQIsMineScript(const CWallet& wallet, const CScript& script);
+
+/** Recognises PQ outputs of this wallet at any index, independent of the lookahead window.
+ *  The index is read from the locator, the recognition tag is only a filter, and the wallet claims a program only when the complete
+ *  program derived for that index equals it. Cost per output is one HMAC for a foreign program and one key derivation for an own one. */
+class PQRecoverer
+{
+    std::unique_ptr<PQDeriver> m_deriver;
+    CWallet& m_wallet;
+
+public:
+    /** Usable only if the wallet has a seed and (when encrypted) is unlocked. */
+    explicit PQRecoverer(CWallet& wallet);
+    bool Usable() const { return m_deriver != nullptr; }
+    /** True if the script is a program of this wallet that was newly registered, false if foreign, already known or on a write failure. */
+    bool Claim(const CScript& script) EXCLUSIVE_LOCKS_REQUIRED(m_wallet.cs_wallet);
+};
 
 /** Called from CWallet::EncryptWallet with the plain master key. */
 bool PQEncryptSeed(CWallet& wallet, const CKeyingMaterial& master_key, WalletBatch& batch);

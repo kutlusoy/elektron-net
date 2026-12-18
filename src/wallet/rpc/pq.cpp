@@ -64,9 +64,16 @@ RPCMethod importpqseed()
     if (!res) throw JSONRPCError(RPC_WALLET_ERROR, util::ErrorString(res).original);
     // A pruned node cannot rescan old blocks, so the PQ outputs are credited from the current UTXO set
     LOCK(pwallet->cs_wallet);
-    if (pwallet->chain().havePruned() && !pwallet->chain().isInitialBlockDownload()) {
-        bilingual_str scan_error;
-        if (!pwallet->ScanUTXOSet(scan_error)) throw JSONRPCError(RPC_WALLET_ERROR, scan_error.original);
+    if (pwallet->chain().havePruned() || pwallet->chain().isInitialBlockDownload()) {
+        // persisted before the scan: an interrupted scan, a restart or the initial block download cannot lose the request
+        WalletBatch batch(pwallet->GetDatabase());
+        if (!batch.WritePQRecovery(true)) throw JSONRPCError(RPC_WALLET_ERROR, "Failed to store the pending PQ recovery");
+        pwallet->m_pq.recovery_pending = true;
+        pwallet->m_utxo_scan_needs_retry_after_snapshot = true;
+        if (!pwallet->chain().isInitialBlockDownload()) {
+            bilingual_str scan_error;
+            if (!pwallet->ScanUTXOSet(scan_error)) throw JSONRPCError(RPC_WALLET_ERROR, scan_error.original + ". The recovery is pending and continues automatically");
+        }
     }
     return UniValue::VNULL;
 },
@@ -128,7 +135,7 @@ RPCMethod listpqunspent()
         o.pushKV("address", EncodeDestination(dest));
         o.pushKV("amount", ValueFromAmount(c.txout.nValue));
         o.pushKV("confirmations", c.depth);
-        o.pushKV("index", int(c.index));
+        o.pushKV("index", uint64_t{c.index});
         arr.push_back(std::move(o));
         total += c.txout.nValue;
     }

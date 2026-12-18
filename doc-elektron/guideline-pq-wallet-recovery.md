@@ -48,6 +48,12 @@ Outputs recovered from the UTXO set are spent under their real outpoint. The sui
 
 The "Sweep a private key" screen takes a WIF key and moves the classical coins behind it. A single key has no master key, so it never leads to PQ coins; those come back through the recovery words or the PQ seed. The switch "Send to a PQ address" is off by default and sends to a normal `be1q` address of the wallet; on, it sends to a PQ address of the wallet and asks for the wallet passphrase.
 
+## 4a. Recovery independent of the lookahead
+
+The lookahead window (default 20, at most 1000) only serves normal operation. A UTXO scan recognises PQ outputs at any index: the first 6 bytes of the 40-byte program give the index (rejected above 2^32-1), the 2-byte recognition tag is only a filter, and the wallet claims the output only when the complete program derived for that index equals it. Cost per foreign output is one HMAC, per own output one key derivation, and the wallet stores one program record per recovered output, never the indices below it. Addresses between the handed-out ones and a far index are recognised when their outputs exist in the UTXO set. At index 2^32-1 the wallet creates no further change address and reports that the index space is exhausted instead of wrapping around.
+
+A seed import on a pruned node or during the initial block download stores a pending recovery in the wallet database. The pending flag survives restarts and interrupted scans, the existing UTXO scan runs again after snapshot activation, at wallet load, after a wallet unlock and with new blocks once the node is synced, and the flag is cleared only after a complete scan with a usable seed. A scan that is interrupted reports an error, marks nothing as spent and can be repeated without crediting twice. Seed, programs and next index are written in one database transaction, and a failed write leaves memory and database unchanged, so the call can be repeated. Send and address creation persist the change program before the transaction is committed or broadcast.
+
 ## 5. Test coverage
 
 - `wallet_pq_vectors.py`: vectors, independence from account, chain and coin type, no seed without a master key, explicit seed import.
@@ -57,6 +63,8 @@ The "Sweep a private key" screen takes a WIF key and moves the classical coins b
 - Mobile: `PqRestoreSweepIntegrationTest` (vectors, wallet seed from the phrase with and without BIP39 passphrase, pruned node restore, key sweep to normal and PQ address, coin type independence).
 
 All run on regtest only.
+
+Added coverage: `wallet_pq_recovery.py` (indices 3, 25, 1000, 1500, 70000 and 2^32-1, wrong tag, wrong commitment, index above 32 bits, repeated scan, restart, spend), `wallet_pq_deferred.py` (import before any chain, restart, interrupted scans, completion, restart after completion) and `pq_wallet_tests` (failing database writes during seed setup and address creation).
 
 ## 6. Open Questions
 

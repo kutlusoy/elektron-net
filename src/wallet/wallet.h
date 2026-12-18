@@ -698,6 +698,8 @@ public:
      *  call unconditionally; intended to be called after every automatic snapshot
      *  activation (see MaybeActivateAutomaticSnapshot() in init.cpp). */
     void MaybeRescanUTXOSetAfterSnapshot();
+    /** Completes a deferred PQ recovery once the chainstate is synced and the seed is usable. True if nothing is pending afterwards. */
+    bool RunPendingPQRecovery() EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     void transactionRemovedFromMempool(const CTransactionRef& tx, MemPoolRemovalReason reason) override;
     /** Set the next time this wallet should resend transactions to 12-36 hours from now, ~1 day on average. */
     void SetNextResend() { m_next_resend = GetDefaultNextResend(); }
@@ -787,6 +789,8 @@ public:
 
     /** Number of pre-generated keys/scripts by each spkm (part of the look-ahead process, used to detect payments) */
     int64_t m_keypool_size{DEFAULT_KEYPOOL_SIZE};
+    /** Test hook: a UTXO scan stops after this many coins and reports an interruption (0 = off, regtest-only). */
+    uint64_t m_test_utxo_scan_limit{0};
 
     /** Notify external script when a wallet transaction comes in or is updated (handled by -walletnotify) */
     std::string m_notify_tx_changed_script;

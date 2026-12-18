@@ -50,6 +50,7 @@ const std::string OLD_KEY{"wkey"};
 const std::string ORDERPOSNEXT{"orderposnext"};
 const std::string POOL{"pool"};
 const std::string PQNEXT{"pqnext"};
+const std::string PQRECOVERY{"pqrecovery"};
 const std::string PQPROGRAM{"pqprogram"};
 const std::string PQSEED{"pqseed"};
 const std::string PURPOSE{"purpose"};
@@ -84,6 +85,11 @@ bool WalletBatch::WritePQSeed(bool crypted, const std::vector<unsigned char>& da
 bool WalletBatch::WritePQNext(uint32_t next_index)
 {
     return WriteIC(DBKeys::PQNEXT, next_index);
+}
+
+bool WalletBatch::WritePQRecovery(bool pending)
+{
+    return WriteIC(DBKeys::PQRECOVERY, uint8_t{pending});
 }
 
 bool WalletBatch::WritePQProgram(uint32_t index, const std::vector<unsigned char>& program)
@@ -1086,6 +1092,19 @@ static DBErrors LoadTxRecords(CWallet* pwallet, DatabaseBatch& batch, bool& any_
         return DBErrors::LOAD_OK;
     });
     result = std::max(result, pq_next_res.m_result);
+    LoadResult pq_rec_res = LoadRecords(pwallet, batch, DBKeys::PQRECOVERY,
+        [] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet) {
+        try {
+            uint8_t pending;
+            value >> pending;
+            pwallet->m_pq.recovery_pending = pending != 0;
+        } catch (const std::exception& e) {
+            err = e.what();
+            return DBErrors::CORRUPT;
+        }
+        return DBErrors::LOAD_OK;
+    });
+    result = std::max(result, pq_rec_res.m_result);
     LoadResult pq_prog_res = LoadRecords(pwallet, batch, DBKeys::PQPROGRAM,
         [] (CWallet* pwallet, DataStream& key, DataStream& value, std::string& err) EXCLUSIVE_LOCKS_REQUIRED(pwallet->cs_wallet) {
         try {

@@ -21,6 +21,9 @@
 #include <wallet/walletdb.h>
 
 #include <algorithm>
+#include <functional>
+#include <limits>
+#include <optional>
 #include <set>
 
 namespace wallet {
@@ -159,41 +162,64 @@ bool GetSeed(const CWallet& wallet, CKeyingMaterial& seed) EXCLUSIVE_LOCKS_REQUI
     });
 }
 
-bool PersistProgram(CWallet& wallet, WalletBatch& batch, uint32_t index, const std::vector<unsigned char>& program) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+/** Index that has neither been handed out nor received funds, or a value above the 32-bit range when the space is exhausted. */
+uint64_t FirstUnusedIndex(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
 {
     AssertLockHeld(wallet.cs_wallet);
-    wallet.m_pq.programs[program] = index;
-    return batch.WritePQProgram(index, program);
-}
-
-/** Makes sure programs exist for all indices below `target`. */
-util::Result<void> ExtendTo(CWallet& wallet, const PQDeriver& deriver, uint32_t target) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
-{
-    AssertLockHeld(wallet.cs_wallet);
-    WalletBatch batch(wallet.GetDatabase());
-    std::set<uint32_t> known;
-    for (const auto& [p, i] : wallet.m_pq.programs) known.insert(i);
-    for (uint32_t i = 0; i < target; ++i) {
-        if (known.count(i)) continue;
-        if (!PersistProgram(wallet, batch, i, deriver.Derive(i).program)) return util::Error{Untranslated("Failed to write PQ program")};
-    }
-    return {};
-}
-
-/** First index that has neither been handed out nor received funds. */
-uint32_t FirstUnusedIndex(const CWallet& wallet) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
-{
-    AssertLockHeld(wallet.cs_wallet);
-    uint32_t next = wallet.m_pq.next_index;
+    uint64_t next = wallet.m_pq.next_index;
     for (const auto& [txid, wtx] : wallet.mapWallet) {
         for (const CTxOut& out : wtx.tx->vout) {
             const auto prog = ProgramOf(out.scriptPubKey);
             if (prog.empty()) continue;
             const auto it = wallet.m_pq.programs.find(prog);
-            if (it != wallet.m_pq.programs.end()) next = std::max(next, it->second + 1);
+            if (it != wallet.m_pq.programs.end()) next = std::max<uint64_t>(next, uint64_t{it->second} + 1);
         }
     }
     return next;
+}
+
+/** Programs to register in one step: the program at `index` (if given) and the window after it. */
+struct PQNewPrograms {
+    std::vector<std::pair<uint32_t, std::vector<unsigned char>>> entries;
+};
+
+/** Derives the programs of the window [from, to) that the wallet does not know yet. Only the window is derived, never the indices below it. */
+PQNewPrograms DeriveWindow(const CWallet& wallet, const PQDeriver& deriver, uint64_t from, uint64_t to) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    PQNewPrograms out;
+    std::set<uint32_t> known;
+    for (const auto& [p, i] : wallet.m_pq.programs) known.insert(i);
+    to = std::min<uint64_t>(to, uint64_t{std::numeric_limits<uint32_t>::max()} + 1);
+    for (uint64_t i = from; i < to; ++i) {
+        if (known.count(static_cast<uint32_t>(i))) continue;
+        out.entries.emplace_back(static_cast<uint32_t>(i), deriver.Derive(i).program);
+    }
+    return out;
+}
+
+/** Writes the new programs, the next index and optionally the seed in ONE database transaction. The in-memory state changes only after the commit,
+ *  so a failed write leaves memory and database as they were and the call can be repeated. */
+util::Result<void> PersistAtomically(CWallet& wallet, const PQNewPrograms& add, std::optional<uint32_t> next_index,
+                                     const std::function<bool(WalletBatch&)>& extra = {}) EXCLUSIVE_LOCKS_REQUIRED(wallet.cs_wallet)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    WalletBatch batch(wallet.GetDatabase());
+    if (!batch.TxnBegin()) return util::Error{Untranslated("Failed to start the database transaction for the PQ state")};
+    bool ok = !extra || extra(batch);
+    for (const auto& [index, program] : add.entries) {
+        if (!ok) break;
+        ok = batch.WritePQProgram(index, program);
+    }
+    if (ok && next_index) ok = batch.WritePQNext(*next_index);
+    if (!ok) {
+        batch.TxnAbort();
+        return util::Error{Untranslated("Failed to write the PQ state, nothing was changed")};
+    }
+    if (!batch.TxnCommit()) return util::Error{Untranslated("Failed to commit the PQ state, nothing was changed")};
+    for (const auto& [index, program] : add.entries) wallet.m_pq.programs[program] = index;
+    if (next_index) wallet.m_pq.next_index = *next_index;
+    return {};
 }
 
 } // namespace
@@ -258,24 +284,53 @@ util::Result<void> PQSetupSeed(CWallet& wallet, std::span<const unsigned char> s
         seed.assign(seed_in.begin(), seed_in.end());
     }
 
-    WalletBatch batch(wallet.GetDatabase());
-    if (wallet.HasEncryptionKeys()) {
-        std::vector<unsigned char> crypted;
-        if (!wallet.WithEncryptionKey([&](const CKeyingMaterial& key) { return EncryptSecret(key, seed, SeedIV(), crypted); })) {
-            return util::Error{Untranslated("Failed to encrypt the PQ seed")};
-        }
-        if (!batch.WritePQSeed(true, crypted)) return util::Error{Untranslated("Failed to write the PQ seed")};
-        wallet.m_pq.seed_crypted = true;
+    std::vector<unsigned char> crypted;
+    const bool encrypted = wallet.HasEncryptionKeys();
+    if (encrypted && !wallet.WithEncryptionKey([&](const CKeyingMaterial& key) { return EncryptSecret(key, seed, SeedIV(), crypted); })) {
+        return util::Error{Untranslated("Failed to encrypt the PQ seed")};
+    }
+    const PQDeriver deriver(seed, ChainGenesis());
+    const PQNewPrograms window = DeriveWindow(wallet, deriver, 0, lookahead);
+    // seed, first window and next index are written together: a failure leaves a wallet without seed, and the import can be repeated
+    auto res = PersistAtomically(wallet, window, 0, [&](WalletBatch& batch) {
+        return encrypted ? batch.WritePQSeed(true, crypted) : batch.WritePQSeed(false, std::vector<unsigned char>(seed.begin(), seed.end()));
+    });
+    if (!res) return res;
+    wallet.m_pq.seed_crypted = encrypted;
+    if (encrypted) {
         wallet.m_pq.seed_crypted_data = crypted;
     } else {
-        if (!batch.WritePQSeed(false, std::vector<unsigned char>(seed.begin(), seed.end()))) return util::Error{Untranslated("Failed to write the PQ seed")};
-        wallet.m_pq.seed_crypted = false;
         wallet.m_pq.seed_plain = seed;
     }
     wallet.m_pq.has_seed = true;
-    wallet.m_pq.next_index = 0;
-    const PQDeriver deriver(seed, ChainGenesis());
-    return ExtendTo(wallet, deriver, lookahead);
+    return {};
+}
+
+PQRecoverer::PQRecoverer(CWallet& wallet) : m_wallet(wallet)
+{
+    LOCK(wallet.cs_wallet);
+    if (!wallet.m_pq.has_seed) return;
+    CKeyingMaterial seed;
+    if (!GetSeed(wallet, seed)) return;
+    m_deriver = std::make_unique<PQDeriver>(seed, ChainGenesis());
+}
+
+bool PQRecoverer::Claim(const CScript& script)
+{
+    AssertLockHeld(m_wallet.cs_wallet);
+    if (!m_deriver) return false;
+    const auto program = ProgramOf(script);
+    if (program.empty() || m_wallet.m_pq.programs.count(program)) return false;
+    uint64_t index{0};
+    for (size_t i = 0; i < 6; ++i) index = (index << 8) | program[i];
+    if (index > std::numeric_limits<uint32_t>::max()) return false;
+    const auto locator = m_deriver->Locator(index);
+    if (!std::equal(locator.begin(), locator.end(), program.begin())) return false;
+    if (m_deriver->Derive(index).program != program) return false;
+    PQNewPrograms add;
+    add.entries.emplace_back(static_cast<uint32_t>(index), program);
+    // next_index stays: a recovered output is not a handed-out address, FirstUnusedIndex accounts for it through the wallet transactions
+    return static_cast<bool>(PersistAtomically(m_wallet, add, std::nullopt));
 }
 
 util::Result<CKeyingMaterial> PQGetSeed(CWallet& wallet)
@@ -297,13 +352,15 @@ util::Result<CTxDestination> PQGetNewDestination(CWallet& wallet, const std::str
     CKeyingMaterial seed;
     if (!GetSeed(wallet, seed)) return util::Error{Untranslated("Please enter the wallet passphrase with walletpassphrase first")};
     const PQDeriver deriver(seed, ChainGenesis());
-    const uint32_t index = FirstUnusedIndex(wallet);
+    const uint64_t first = FirstUnusedIndex(wallet);
+    if (first > std::numeric_limits<uint32_t>::max()) return util::Error{Untranslated("The PQ index space of this wallet is exhausted")};
+    const uint32_t index = static_cast<uint32_t>(first);
     const auto leaves = deriver.Derive(index);
-    WalletBatch batch(wallet.GetDatabase());
-    if (!PersistProgram(wallet, batch, index, leaves.program)) return util::Error{Untranslated("Failed to write PQ program")};
-    wallet.m_pq.next_index = index + 1;
-    if (!batch.WritePQNext(wallet.m_pq.next_index)) return util::Error{Untranslated("Failed to write PQ state")};
-    if (auto r = ExtendTo(wallet, deriver, index + 1 + PQ_DEFAULT_LOOKAHEAD); !r) return util::Error{util::ErrorString(r)};
+    PQNewPrograms add = DeriveWindow(wallet, deriver, uint64_t{index} + 1, uint64_t{index} + 1 + PQ_DEFAULT_LOOKAHEAD);
+    if (!wallet.m_pq.programs.count(leaves.program)) add.entries.emplace_back(index, leaves.program);
+    if (auto r = PersistAtomically(wallet, add, static_cast<uint32_t>(std::min<uint64_t>(uint64_t{index} + 1, std::numeric_limits<uint32_t>::max()))); !r) {
+        return util::Error{util::ErrorString(r)};
+    }
     const CTxDestination dest = WitnessUnknown{2, leaves.program};
     wallet.SetAddressBook(dest, label, AddressPurpose::RECEIVE);
     return dest;
@@ -428,7 +485,9 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
     }
 
     const PQDeriver deriver(seed, ChainGenesis());
-    const uint32_t change_index = FirstUnusedIndex(wallet);
+    const uint64_t first_change = FirstUnusedIndex(wallet);
+    if (first_change > std::numeric_limits<uint32_t>::max()) return util::Error{Untranslated("The PQ index space of this wallet is exhausted")};
+    const uint32_t change_index = static_cast<uint32_t>(first_change);
     const auto change_leaves = deriver.Derive(change_index);
     const CScript change_script = CScript() << OP_2 << change_leaves.program;
     auto outs_with_change = outs;
@@ -526,11 +585,11 @@ util::Result<PQSendResult> PQSend(CWallet& wallet, const std::vector<std::pair<C
     }
 
     if (have_change) {
-        WalletBatch batch(wallet.GetDatabase());
-        PersistProgram(wallet, batch, change_index, change_leaves.program);
-        wallet.m_pq.next_index = std::max(wallet.m_pq.next_index, change_index + 1);
-        batch.WritePQNext(wallet.m_pq.next_index);
-        if (auto r = ExtendTo(wallet, deriver, change_index + 1 + PQ_DEFAULT_LOOKAHEAD); !r) return util::Error{util::ErrorString(r)};
+        // the change program is stored before anything is committed or broadcast, a failed write aborts the send
+        PQNewPrograms add = DeriveWindow(wallet, deriver, uint64_t{change_index} + 1, uint64_t{change_index} + 1 + PQ_DEFAULT_LOOKAHEAD);
+        if (!wallet.m_pq.programs.count(change_leaves.program)) add.entries.emplace_back(change_index, change_leaves.program);
+        const uint32_t next = std::max<uint32_t>(wallet.m_pq.next_index, static_cast<uint32_t>(std::min<uint64_t>(uint64_t{change_index} + 1, std::numeric_limits<uint32_t>::max())));
+        if (auto r = PersistAtomically(wallet, add, next); !r) return util::Error{util::ErrorString(r)};
     }
     CTransactionRef tx = MakeTransactionRef(std::move(mtx));
     if (commit) wallet.CommitTransaction(tx, {}, /*orderForm=*/{});

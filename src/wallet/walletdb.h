@@ -219,6 +219,7 @@ public:
 
     bool WritePQSeed(bool crypted, const std::vector<unsigned char>& data);
     bool WritePQNext(uint32_t next_index);
+    bool WritePQRecovery(bool pending);
     bool WritePQProgram(uint32_t index, const std::vector<unsigned char>& program);
     bool WriteName(const std::string& strAddress, const std::string& strName);
     bool EraseName(const std::string& strAddress);

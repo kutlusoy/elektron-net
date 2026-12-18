@@ -290,6 +290,8 @@ BASE_SCRIPTS = [
     'wallet_pq_stress.py',
     'wallet_pq_state.py',
     'wallet_pq_restore.py',
+    'wallet_pq_recovery.py',
+    'wallet_pq_deferred.py',
     'wallet_pq_vectors.py',
     'mempool_accept.py',
     'p2p_addr_selfannouncement.py',

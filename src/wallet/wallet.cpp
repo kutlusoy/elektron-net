@@ -666,6 +666,7 @@ bool CWallet::Unlock(const SecureString& strWalletPassphrase)
             if (Unlock(plain_master_key)) {
                 // Now that we've unlocked, upgrade the descriptor cache
                 UpgradeDescriptorCache();
+                RunPendingPQRecovery();
                 return true;
             }
         }
@@ -1646,6 +1647,9 @@ void CWallet::blockConnected(const ChainstateRole& role, const interfaces::Block
         transactionRemovedFromMempool(block.data->vtx[index], MemPoolRemovalReason::BLOCK);
     }
 
+    // a PQ recovery requested during the initial block download completes once the node is synced
+    if (m_pq.recovery_pending) RunPendingPQRecovery();
+
     // Update on disk if this block resulted in us updating a tx, or periodically every 144 blocks (~1 day)
     if (wallet_updated || block.height % 144 == 0) {
         WriteBestBlock();
@@ -2034,7 +2038,16 @@ bool CWallet::ScanUTXOSet(bilingual_str& error)
     WalletLogPrintf("Scanning UTXO set for wallet keys...\n");
     size_t credited{0};
     std::set<COutPoint> in_utxo_set;
+    PQRecoverer pq_recoverer(*this);
+    size_t pq_claimed{0};
+    uint64_t visited{0};
+    bool test_interrupted{false};
     chain().forEachCoin([&](const COutPoint& outpoint, const Coin& coin) {
+        if (m_test_utxo_scan_limit > 0 && visited++ >= m_test_utxo_scan_limit) {
+            test_interrupted = true;
+            return false;
+        }
+        if (pq_recoverer.Usable() && pq_recoverer.Claim(coin.out.scriptPubKey)) ++pq_claimed;
         if (CreditUTXOFromChain(outpoint, coin)) {
             ++credited;
             in_utxo_set.insert(outpoint);
@@ -2042,9 +2055,37 @@ bool CWallet::ScanUTXOSet(bilingual_str& error)
         return !chain().shutdownRequested();
     });
 
-    WalletLogPrintf("UTXO scan credited %zu outputs\n", credited);
+    WalletLogPrintf("UTXO scan credited %zu outputs (%zu PQ programs recovered beyond the lookahead)\n", credited, pq_claimed);
+    if (test_interrupted || chain().shutdownRequested()) {
+        RefreshAllTXOs();
+        error = Untranslated("UTXO scan interrupted by a shutdown request, it will be repeated");
+        return false;
+    }
     if (!chain().shutdownRequested() && !chain().isInitialBlockDownload()) MarkSpentOutputsFromChain(in_utxo_set);
     RefreshAllTXOs();
+    // a deferred PQ recovery is done only by a complete scan of a synced UTXO set with a usable seed
+    if (m_pq.recovery_pending && pq_recoverer.Usable() && !chain().isInitialBlockDownload()) {
+        WalletBatch batch(GetDatabase());
+        if (batch.WritePQRecovery(false)) {
+            m_pq.recovery_pending = false;
+        } else {
+            WalletLogPrintf("Failed to clear the pending PQ recovery, it will run again\n");
+        }
+    }
+    return true;
+}
+
+bool CWallet::RunPendingPQRecovery()
+{
+    AssertLockHeld(cs_wallet);
+    if (!m_pq.recovery_pending || !HaveChain() || chain().isInitialBlockDownload()) return false;
+    bilingual_str error;
+    if (!ScanUTXOSet(error)) {
+        WalletLogPrintf("Pending PQ recovery failed: %s\n", error.original);
+        return false;
+    }
+    if (m_pq.recovery_pending) return false;
+    m_utxo_scan_needs_retry_after_snapshot = false;
     return true;
 }
 
@@ -2079,7 +2120,7 @@ void CWallet::MaybeRescanUTXOSetAfterSnapshot()
         WalletLogPrintf("UTXO set re-scan failed: %s\n", error.original);
         return;
     }
-    m_utxo_scan_needs_retry_after_snapshot = false;
+    m_utxo_scan_needs_retry_after_snapshot = m_pq.recovery_pending;
     if (const std::optional<int> tip_height = chain().getHeight()) {
         SetLastBlockProcessed(*tip_height, chain().getBlockHash(*tip_height));
     }
@@ -3319,6 +3360,7 @@ bool CWallet::LoadWalletArgs(std::shared_ptr<CWallet> wallet, const WalletContex
     wallet->m_spend_zero_conf_change = args.GetBoolArg("-spendzeroconfchange", DEFAULT_SPEND_ZEROCONF_CHANGE);
     wallet->m_signal_rbf = args.GetBoolArg("-walletrbf", DEFAULT_WALLET_RBF);
 
+    if (args.GetChainType() == ChainType::REGTEST) wallet->m_test_utxo_scan_limit = args.GetIntArg("-testutxoscanlimit", 0);
     wallet->m_keypool_size = std::max(args.GetIntArg("-keypool", DEFAULT_KEYPOOL_SIZE), int64_t{1});
     wallet->m_notify_tx_changed_script = args.GetArg("-walletnotify", "");
     wallet->SetBroadcastTransactions(args.GetBoolArg("-walletbroadcast", DEFAULT_WALLETBROADCAST));
@@ -3476,6 +3518,15 @@ bool CWallet::AttachChain(const std::shared_ptr<CWallet>& walletInstance, interf
             }
         }
         walletInstance->m_dropped_unreadable_txs = 0;
+    }
+
+    // a PQ seed import that could not finish (initial block download, locked wallet, interrupted scan) continues here
+    if (walletInstance->m_pq.recovery_pending) {
+        if (chain.isInitialBlockDownload()) {
+            walletInstance->m_utxo_scan_needs_retry_after_snapshot = true;
+        } else {
+            walletInstance->RunPendingPQRecovery();
+        }
     }
 
     // If rescan_required = true, rescan_height remains equal to 0
