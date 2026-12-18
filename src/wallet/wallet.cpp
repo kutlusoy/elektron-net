@@ -1958,22 +1958,25 @@ int64_t CWallet::RescanFromTime(int64_t startTime, const WalletRescanReserver& r
  * the main chain after to the addition of any new keys you want to detect
  * transactions for.
  */
-bool CWallet::CreditUTXOFromChain(const COutPoint& outpoint, const Coin& coin)
+CWallet::CreditResult CWallet::CreditUTXOFromChain(const COutPoint& outpoint, const Coin& coin)
 {
     AssertLockHeld(cs_wallet);
-    if (!IsMine(coin.out)) return false;
+    if (!IsMine(coin.out)) return CreditResult::NOT_MINE;
 
     // The output is in the UTXO set, so a placeholder spend recorded earlier was wrong (for example a scan during a reorg)
     if (const auto sit = m_recovered_spends.find(outpoint); sit != m_recovered_spends.end()) {
         std::vector<Txid> wrong{sit->second};
         if (auto res = RemoveTxs(wrong); !res) {
             WalletLogPrintf("Could not drop placeholder spend: %s\n", util::ErrorString(res).original);
+            return CreditResult::FAILED;
         }
     }
 
     const Txid& hash = outpoint.hash;
     if (auto it = mapWallet.find(hash); it != mapWallet.end()) {
         CWalletTx& wtx = it->second;
+        const CTransactionRef old_tx = wtx.tx;
+        const TxState old_state = wtx.m_state;
         CMutableTransaction mtx{*wtx.tx};
         if (mtx.vout.size() <= outpoint.n) {
             mtx.vout.resize(outpoint.n + 1, CTxOut{0, CScript{}});
@@ -1988,11 +1991,19 @@ bool CWallet::CreditUTXOFromChain(const COutPoint& outpoint, const Coin& coin)
             // The state is stored as well. A wallet that was closed before it saw the block of its transaction would
             // otherwise list the coin as unconfirmed again after the next load, since no scan runs then.
             WalletBatch batch(GetDatabase());
-            batch.WriteTx(wtx);
+            if (!batch.WriteTx(wtx)) {
+                // memory returns to what the database holds, the scan reports the failure and can be repeated
+                wtx.SetTx(old_tx);
+                wtx.m_state = old_state;
+                wtx.MarkDirty();
+                RefreshTXOsFromTx(wtx);
+                WalletLogPrintf("Failed to store the state of a recovered output\n");
+                return CreditResult::FAILED;
+            }
         }
         wtx.MarkDirty();
         RefreshTXOsFromTx(wtx);
-        return true;
+        return CreditResult::CREDITED;
     }
 
     const uint256 block_hash = chain().getBlockHash(static_cast<int>(coin.nHeight));
@@ -2008,14 +2019,20 @@ bool CWallet::CreditUTXOFromChain(const COutPoint& outpoint, const Coin& coin)
                 std::vector<Txid> unmarked{known->GetHash()};
                 if (auto res = RemoveTxs(unmarked); !res) {
                     WalletLogPrintf("Could not replace recovered transaction: %s\n", util::ErrorString(res).original);
-                    return false;
+                    return CreditResult::FAILED;
                 }
             } else {
+                const TxState old_state = known->m_state;
                 known->m_state = state;
                 known->MarkDirty();
                 WalletBatch batch(GetDatabase());
-                batch.WriteTx(*known);
-                return true;
+                if (!batch.WriteTx(*known)) {
+                    known->m_state = old_state;
+                    known->MarkDirty();
+                    WalletLogPrintf("Failed to store the state of a recovered output\n");
+                    return CreditResult::FAILED;
+                }
+                return CreditResult::CREDITED;
             }
         }
     }
@@ -2024,7 +2041,12 @@ bool CWallet::CreditUTXOFromChain(const COutPoint& outpoint, const Coin& coin)
     mtx.vin.emplace_back(outpoint);
     mtx.vout.assign(outpoint.n + 1, CTxOut{0, CScript{}});
     mtx.vout[outpoint.n] = coin.out;
-    return AddToWallet(MakeTransactionRef(std::move(mtx)), state) != nullptr;
+    const CTransactionRef partial = MakeTransactionRef(std::move(mtx));
+    if (AddToWallet(partial, state) != nullptr) return CreditResult::CREDITED;
+    // AddToWallet keeps a transaction in memory whose write failed, a retry would find it and skip the write: take it out again
+    std::vector<Txid> unstored{partial->GetHash()};
+    if (auto res = RemoveTxs(unstored); !res) WalletLogPrintf("Could not undo a failed credit: %s\n", util::ErrorString(res).original);
+    return CreditResult::FAILED;
 }
 
 bool CWallet::ScanUTXOSet(bilingual_str& error)
@@ -2043,6 +2065,7 @@ bool CWallet::ScanUTXOSet(bilingual_str& error)
     uint64_t visited{0};
     bool test_interrupted{false};
     bool pq_write_failed{false};
+    bool credit_failed{false};
     chain().forEachCoin([&](const COutPoint& outpoint, const Coin& coin) {
         if (m_test_utxo_scan_limit > 0 && visited++ >= m_test_utxo_scan_limit) {
             test_interrupted = true;
@@ -2056,17 +2079,24 @@ bool CWallet::ScanUTXOSet(bilingual_str& error)
             }
             if (claim == PQRecoverer::Result::RECOVERED) ++pq_claimed;
         }
-        if (CreditUTXOFromChain(outpoint, coin)) {
+        switch (CreditUTXOFromChain(outpoint, coin)) {
+        case CreditResult::CREDITED:
             ++credited;
             in_utxo_set.insert(outpoint);
+            break;
+        case CreditResult::FAILED:
+            credit_failed = true;
+            return false;
+        case CreditResult::NOT_MINE:
+            break;
         }
         return !chain().shutdownRequested();
     });
 
     WalletLogPrintf("UTXO scan credited %zu outputs (%zu PQ programs recovered beyond the lookahead)\n", credited, pq_claimed);
-    if (pq_write_failed) {
+    if (pq_write_failed || credit_failed) {
         RefreshAllTXOs();
-        error = Untranslated("Failed to store a recovered PQ output, the recovery stays pending and will be repeated");
+        error = Untranslated("Failed to store a recovered output, the recovery stays pending and will be repeated");
         return false;
     }
     if (test_interrupted || chain().shutdownRequested()) {

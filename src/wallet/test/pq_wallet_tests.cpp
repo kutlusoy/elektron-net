@@ -194,5 +194,35 @@ BOOST_AUTO_TEST_CASE(scan_reports_a_failed_registration_and_stays_repeatable)
     if (!m_node.chain->isInitialBlockDownload()) BOOST_CHECK(!wallet->m_pq.recovery_pending);
 }
 
+BOOST_AUTO_TEST_CASE(scan_reports_a_failed_credit_and_retries_without_duplicates)
+{
+    const std::vector<unsigned char> seed(PQ_SEED_SIZE, 0x77);
+    auto donor = MakeWallet();
+    std::vector<CScript> scripts;
+    {
+        LOCK(donor->cs_wallet);
+        BOOST_REQUIRE(PQSetupSeed(*donor, seed, 4));
+        for (const auto& [program, index] : donor->m_pq.programs) scripts.push_back(CScript() << OP_2 << program);
+    }
+    for (const auto& script : scripts) CreateAndProcessBlock({}, script);
+
+    auto wallet = std::make_unique<CWallet>(m_node.chain.get(), "", std::make_unique<FailingDatabase>());
+    LOCK(wallet->cs_wallet);
+    wallet->SetWalletFlag(WALLET_FLAG_DESCRIPTORS);
+    BOOST_REQUIRE(PQSetupSeed(*wallet, seed, 4, /*request_recovery=*/true));
+
+    g_fail_marker = "tx";
+    bilingual_str error;
+    BOOST_CHECK(!wallet->ScanUTXOSet(error));
+    BOOST_CHECK(wallet->m_pq.recovery_pending);
+    BOOST_CHECK(wallet->mapWallet.empty());
+
+    g_fail_marker.clear();
+    BOOST_CHECK(wallet->ScanUTXOSet(error));
+    BOOST_CHECK_EQUAL(wallet->mapWallet.size(), 4U);
+    BOOST_CHECK(wallet->ScanUTXOSet(error));
+    BOOST_CHECK_EQUAL(wallet->mapWallet.size(), 4U);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 } // namespace wallet

@@ -681,7 +681,9 @@ public:
     /** Elektron Net: recover wallet balances from the current UTXO set when pruned history is unavailable. */
     bool ScanUTXOSet(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     void MarkSpentOutputsFromChain(const std::set<COutPoint>& in_utxo_set) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
-    bool CreditUTXOFromChain(const COutPoint& outpoint, const Coin& coin) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    /** NOT_MINE: unrelated output. CREDITED: stored. FAILED: the output is the wallet's but storing it failed, which is never a negative ownership result. */
+    enum class CreditResult { NOT_MINE, CREDITED, FAILED };
+    CreditResult CreditUTXOFromChain(const COutPoint& outpoint, const Coin& coin) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     /** Elektron Net: true if AttachChain()'s ScanUTXOSet() fallback ran while the node
      *  was still in initial block download -- i.e. it only ever saw whatever partial
      *  UTXO set existed at that instant, since automatic snapshot bootstrap happens
