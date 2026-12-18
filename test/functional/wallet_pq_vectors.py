@@ -141,6 +141,13 @@ class WalletPQVectorsTest(BitcoinTestFramework):
         w.importpqseed(VECTORS[1][1])
         assert_equal(w.dumppqseed(), VECTORS[1][1])
 
+        self.log.info("Two master keys inside one multisig descriptor are ambiguous as well")
+        node.createwallet(wallet_name="multisig", blank=True)
+        w = node.get_wallet_rpc("multisig")
+        res = w.importdescriptors([{"desc": descsum_create(f"wsh(sortedmulti(1,{xprv}/48h/1h/0h/2h/0/*,{tprv(key2, chain2)}/48h/1h/0h/2h/0/*))"), "timestamp": "now"}])
+        assert res[0]["success"], res
+        assert_raises_rpc_error(-4, "more than one master key", w.importpqseed)
+
         self.log.info("The wallet derives the same 40-byte programs as the executable reference model")
         try:
             import dilithium_py.ml_dsa  # noqa: F401

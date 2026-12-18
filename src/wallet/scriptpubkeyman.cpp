@@ -1537,10 +1537,11 @@ bool DescriptorScriptPubKeyMan::GetDescriptorString(std::string& out, const bool
     return m_wallet_descriptor.descriptor->ToNormalizedString(provider, out, &m_wallet_descriptor.cache);
 }
 
-std::optional<CExtKey> DescriptorScriptPubKeyMan::GetMasterExtKey() const
+std::vector<CExtKey> DescriptorScriptPubKeyMan::GetMasterExtKeys() const
 {
     LOCK(cs_desc_man);
-    if (!m_wallet_descriptor.descriptor) return std::nullopt;
+    std::vector<CExtKey> masters;
+    if (!m_wallet_descriptor.descriptor) return masters;
     std::set<CPubKey> pubkeys;
     std::set<CExtPubKey> ext_pubs;
     m_wallet_descriptor.descriptor->GetPubKeys(pubkeys, ext_pubs);
@@ -1548,9 +1549,9 @@ std::optional<CExtKey> DescriptorScriptPubKeyMan::GetMasterExtKey() const
     for (const CExtPubKey& xpub : ext_pubs) {
         if (xpub.nDepth != 0) continue;
         const auto it = keys.find(xpub.pubkey.GetID());
-        if (it != keys.end()) return CExtKey(xpub, it->second);
+        if (it != keys.end()) masters.emplace_back(xpub, it->second);
     }
-    return std::nullopt;
+    return masters;
 }
 
 void DescriptorScriptPubKeyMan::UpgradeDescriptorCache()

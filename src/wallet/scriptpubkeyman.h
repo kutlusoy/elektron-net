@@ -400,8 +400,8 @@ public:
 
     [[nodiscard]] bool GetDescriptorString(std::string& out, bool priv) const;
 
-    /** The BIP32 master extended private key (depth 0) of this descriptor, if it has one and the wallet is unlocked. */
-    [[nodiscard]] std::optional<CExtKey> GetMasterExtKey() const;
+    /** All BIP32 master extended private keys (depth 0) this descriptor holds, when the wallet is unlocked. A multisig descriptor can hold several. */
+    [[nodiscard]] std::vector<CExtKey> GetMasterExtKeys() const;
 
     void UpgradeDescriptorCache();
 };

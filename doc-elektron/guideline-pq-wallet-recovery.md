@@ -37,7 +37,7 @@ The master key is looked up in every descriptor of the wallet, active or not and
 |---|---|
 | Wallet restored from phrase, descriptors with the master xprv, or wallet file | `importpqseed` without argument derives the seed from the master key; the wallet then scans the UTXO set |
 | Only the PQ seed is known | `importpqseed <hex>` |
-| Several different master keys in one wallet | `importpqseed` without argument fails with "more than one master key"; import the seed you mean explicitly |
+| Several different master keys in one wallet, also inside one multisig descriptor | `importpqseed` without argument fails with "more than one master key"; import the seed you mean explicitly |
 | No master key (account-level extended key, single WIF) | `importpqseed` without argument fails with "no master key"; nothing is guessed, import the seed explicitly |
 | Pruned node (mandatory pruning) | block rescans are refused; the wallet recovers from the UTXO set (`ScanUTXOSet`), `importpqseed` does this itself on a pruned node after the initial block download |
 | Wallet reloaded after recovery | PQ outputs are counted again after loading |

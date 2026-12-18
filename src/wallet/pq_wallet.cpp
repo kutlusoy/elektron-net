@@ -227,11 +227,12 @@ util::Result<CKeyingMaterial> WalletDerivedSeed(CWallet& wallet) EXCLUSIVE_LOCKS
     for (auto* spk : wallet.GetAllScriptPubKeyMans()) {
         auto* spkm = dynamic_cast<DescriptorScriptPubKeyMan*>(spk);
         if (!spkm) continue;
-        auto master = spkm->GetMasterExtKey();
-        if (!master) continue;
-        auto seed = SeedFromMaster(*master);
-        WipeChainCode(*master);
-        if (seed && std::find(seeds.begin(), seeds.end(), *seed) == seeds.end()) seeds.push_back(std::move(*seed));
+        auto masters = spkm->GetMasterExtKeys();
+        for (CExtKey& master : masters) {
+            auto seed = SeedFromMaster(master);
+            WipeChainCode(master);
+            if (seed && std::find(seeds.begin(), seeds.end(), *seed) == seeds.end()) seeds.push_back(std::move(*seed));
+        }
     }
     if (seeds.empty()) return util::Error{Untranslated("This wallet has no master key to derive a PQ seed from. Import a PQ seed with importpqseed <seed>")};
     if (seeds.size() > 1) return util::Error{Untranslated("This wallet holds more than one master key, so the PQ seed is ambiguous. Import the PQ seed you mean with importpqseed <seed>")};
