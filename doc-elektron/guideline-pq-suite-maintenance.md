@@ -36,9 +36,9 @@ Each release candidate MUST pass:
 
 On Testnet4 or regtest, run the full standby path once:
 
-1. Create PQ outputs from a fresh seed in the Core wallet and a mobile wallet.
+1. Create PQ outputs in the Core wallet and a mobile wallet; the PQ seed follows from the master key (`m/2'/0'`, see `guideline-pq-wallet-recovery.md`).
 2. Activate the standby by height.
-3. Spend with the standby suite from both wallets, including seed-only recovery on a clean node with pruned history.
+3. Spend with the standby suite from both wallets, including recovery from the recovery words or the master key on a clean node with pruned history, which uses the UTXO set only.
 4. Record signing time, verification time and peak memory on the reference phone, and compare with the previous drill.
 
 The result is a short dated note stored next to this guideline family. A failed drill blocks the next release until fixed.
