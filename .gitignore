@@ -36,5 +36,5 @@ CLAUDE.md
 # Generated artefacts
 /CMakeCache.txt
 /CMakeFiles/
-/mining/genesis_results.txt
+genesis_results.txt
 /mining/elektron_miner_cuda
