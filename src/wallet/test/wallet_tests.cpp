@@ -243,13 +243,14 @@ BOOST_FIXTURE_TEST_CASE(stale_confirmed_state_orphaned_block, TestChain100Setup)
     CBlock orphan_block = CreateAndProcessBlock({}, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
     const uint256 orphan_hash = orphan_block.GetHash();
     const int orphan_height = tip_height + 1;
+    CBlockIndex* tip;
     {
         LOCK(cs_main);
-        BlockValidationState state;
-        CBlockIndex* tip = Assert(m_node.chainman)->ActiveChain().Tip();
-        BOOST_CHECK_EQUAL(tip->GetBlockHash(), orphan_hash);
-        BOOST_CHECK(m_node.chainman->ActiveChainstate().InvalidateBlock(state, tip));
+        tip = Assert(m_node.chainman)->ActiveChain().Tip();
+        BOOST_REQUIRE_EQUAL(tip->GetBlockHash(), orphan_hash);
     }
+    BlockValidationState state;
+    BOOST_REQUIRE(m_node.chainman->ActiveChainstate().InvalidateBlock(state, tip));
 
     // Non-coinbase tx paying to the wallet key, with an input unknown to the
     // wallet (so trust must come from the confirmed state alone).
